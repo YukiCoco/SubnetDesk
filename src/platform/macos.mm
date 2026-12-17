@@ -19,8 +19,14 @@
 - (void)userNotificationCenter:(UNUserNotificationCenter *)center
        willPresentNotification:(UNNotification *)notification
          withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler {
-    if (@available(macOS 11.0, *)) {
+    // Not @available: with a deployment target below 11.0 (10.15 on Intel) it calls
+    // compiler-rt's __isPlatformVersionAtLeast, which rustc's link line does not pull in.
+    NSOperatingSystemVersion bigSur = {11, 0, 0};
+    if ([[NSProcessInfo processInfo] isOperatingSystemAtLeastVersion:bigSur]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
         completionHandler(UNNotificationPresentationOptionBanner | UNNotificationPresentationOptionList);
+#pragma clang diagnostic pop
     } else {
         completionHandler(UNNotificationPresentationOptionAlert);
     }
