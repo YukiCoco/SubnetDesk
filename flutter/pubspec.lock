@@ -1687,7 +1687,7 @@ packages:
       path: "."
       ref: "25bc19e49d9e948ba45bdb185d534c26bb3df9b2"
       resolved-ref: "25bc19e49d9e948ba45bdb185d534c26bb3df9b2"
-      url: "https://github.com/LarryHsiao/xterm.dart.git"
+      url: "https://github.com/YukiCoco/xterm.dart.git"
     source: git
     version: "4.0.0"
   yaml:
