@@ -35,6 +35,7 @@ jobs:
     name: ${{ matrix.job.target }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -69,7 +70,9 @@ jobs:
 
       - name: Install build runtime
         run: |
-          brew install llvm create-dmg
+          # No `llvm`: bindgen loads Xcode's libclang, and Homebrew has no Intel bottles,
+          # so `brew install llvm` would build LLVM from source and stall the x86_64 job.
+          brew install create-dmg
           if command -v pkg-config &>/dev/null; then
               echo "pkg-config is already installed"
           else
@@ -80,6 +83,7 @@ jobs:
         run: |
           # NASM 2.16.x from the official release; aom and friends need NASM 2.x, not brew's 3.x.
           wget https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+          echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
           unzip nasm-2.16.03-macosx.zip
           sudo cp nasm-2.16.03/nasm /usr/local/bin/nasm
           nasm --version
