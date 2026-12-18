@@ -4,6 +4,7 @@ import 'package:flutter_hbb/mobile/pages/server_page.dart';
 import 'package:flutter_hbb/mobile/pages/settings_page.dart';
 import 'package:flutter_hbb/web/settings_page.dart';
 import '../../common.dart';
+import '../../consts.dart';
 import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
 import 'connection_page.dart';
@@ -35,7 +36,8 @@ class HomePageState extends State<HomePage> {
   Widget build(BuildContext context) => LanWorkspacePage(
     mobile: true,
     onNavigationChanged: (index) => _selectedIndex = index,
-    localPane: isAndroid && !bind.isOutgoingOnly() ? ServerPage() : null,
+    localPane:
+        kHostEnabled && isAndroid && !bind.isOutgoingOnly() ? ServerPage() : null,
     onSettings: () => Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (context) => Scaffold(
         appBar: AppBar(title: Text(translate('Settings'))),

@@ -157,7 +157,7 @@ class _LanWorkspacePageState extends State<LanWorkspacePage>
   }
 
   void _refresh() {
-    if (!widget.mobile && !bind.isOutgoingOnly()) {
+    if (kHostEnabled && !widget.mobile && !bind.isOutgoingOnly()) {
       _refreshHostAccess();
     }
     if (bind.isIncomingOnly()) return;
@@ -370,7 +370,8 @@ class _LanWorkspacePageState extends State<LanWorkspacePage>
       onSettings: widget.onSettings,
       onNavigationChanged: widget.onNavigationChanged,
       localPane: widget.localPane,
-      hostAccess: widget.mobile || bind.isOutgoingOnly() ? null : _hostAccess,
+      hostAccess:
+          !kHostEnabled || widget.mobile || bind.isOutgoingOnly() ? null : _hostAccess,
       hostPermissionLabel: isMacOS
           ? subnetText(
               context,
@@ -2713,18 +2714,27 @@ class _LanWorkspaceState extends State<LanWorkspace> {
           child:
               widget.localPane ??
               SingleChildScrollView(
-                child: SubnetEmpty(
-                  icon: Icons.smartphone_outlined,
-                  title: t('本机接收未启用', 'Incoming access is unavailable'),
-                  message: t(
-                    '仍可主动连接局域网中的其他设备。',
-                    'You can still connect to other devices on your network.',
-                  ),
-                  action: OutlinedButton(
-                    onPressed: widget.onSettings,
-                    child: Text(t('打开设置', 'Open settings')),
-                  ),
-                ),
+                child: kHostEnabled
+                    ? SubnetEmpty(
+                        icon: Icons.smartphone_outlined,
+                        title: t('本机接收未启用', 'Incoming access is unavailable'),
+                        message: t(
+                          '仍可主动连接局域网中的其他设备。',
+                          'You can still connect to other devices on your network.',
+                        ),
+                        action: OutlinedButton(
+                          onPressed: widget.onSettings,
+                          child: Text(t('打开设置', 'Open settings')),
+                        ),
+                      )
+                    : SubnetEmpty(
+                        icon: Icons.smartphone_outlined,
+                        title: t('仅控制端', 'Controller only'),
+                        message: t(
+                          '这个版本只能连接并控制其他设备，其他设备无法连接到本机。',
+                          'This edition only connects to other devices. Other devices cannot connect to this one.',
+                        ),
+                      ),
               ),
         ),
       ],

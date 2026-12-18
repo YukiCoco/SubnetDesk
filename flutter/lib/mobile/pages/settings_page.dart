@@ -77,14 +77,15 @@ class _SettingsState extends State<SettingsPage> {
         SettingsSection(
           title: const Text('LAN'),
           tiles: [
-            SettingsTile(
-              title: Text(translate('Network')),
-              description: Text(
-                '${translate('Username')} · ${translate('Local Address')} · ${translate('Port')}',
+            if (kHostEnabled)
+              SettingsTile(
+                title: Text(translate('Network')),
+                description: Text(
+                  '${translate('Username')} · ${translate('Local Address')} · ${translate('Port')}',
+                ),
+                leading: const Icon(Icons.lan),
+                onPressed: (context) => showLanSettingsDialog(context),
               ),
-              leading: const Icon(Icons.lan),
-              onPressed: (context) => showLanSettingsDialog(context),
-            ),
             if (!isWeb && !bind.isIncomingOnly())
               SettingsTile(
                 title: Text(translate('Socks5 Proxy')),
