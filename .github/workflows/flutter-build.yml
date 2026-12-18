@@ -9,9 +9,6 @@ on:
       publish-release:
         type: boolean
         default: false
-      build-mobile:
-        type: boolean
-        default: true
       upload-tag:
         type: string
         default: "nightly"
