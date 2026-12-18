@@ -197,7 +197,9 @@ class MainFlutterWindow: NSWindow {
         add("openLabel", "Open SubnetDesk", "open")
         add("settingsLabel", "Settings…", "settings", shortcut: ",")
         menu.addItem(NSMenuItem.separator())
-        add("sharingLabel", "Allow remote access", "sharing", checked: options["sharing"] as? Bool ?? false)
+        if !(options["hideSharing"] as? Bool ?? false) {
+            add("sharingLabel", "Allow remote access", "sharing", checked: options["sharing"] as? Bool ?? false)
+        }
         add("autostartLabel", "Start at login", "autostart", checked: options["autostart"] as? Bool ?? false)
         menu.addItem(NSMenuItem.separator())
         add("dataLabel", "Open data folder", "data")

@@ -66,7 +66,11 @@ static void tray_popup(GtkStatusIcon* icon, guint button, guint time, gpointer u
   const char* keys[] = {"openLabel", "sharingLabel", "autostartLabel", "dataLabel", "quitLabel"};
   const char* labels[] = {"Open", "Allow remote connections", "Start at login", "Open data folder", "Quit"};
   const char* actions[] = {"open", "sharing", "autostart", "data", "quit"};
+  FlValue* hide_sharing = self->tray_options ? fl_value_lookup_string(self->tray_options, "hideSharing") : nullptr;
+  const bool show_sharing = !(hide_sharing && fl_value_get_type(hide_sharing) == FL_VALUE_TYPE_BOOL &&
+                              fl_value_get_bool(hide_sharing));
   for (int i = 0; i < 5; ++i) {
+    if (i == 1 && !show_sharing) continue;
     FlValue* value = self->tray_options ? fl_value_lookup_string(self->tray_options, keys[i]) : nullptr;
     GtkWidget* item = gtk_menu_item_new_with_label(value && fl_value_get_type(value) == FL_VALUE_TYPE_STRING ? fl_value_get_string(value) : labels[i]);
     g_object_set_data(G_OBJECT(item), "desktop-action", const_cast<char*>(actions[i]));

@@ -208,8 +208,10 @@ void FlutterWindow::HandleTrayMenu() {
   auto menu = CreatePopupMenu();
   if (!menu) return;
   AppendMenuW(menu, MF_STRING, 1, TrayLabel(tray_options_, "openLabel", "Open").c_str());
-  AppendMenuW(menu, MF_STRING | (TrayChecked(tray_options_, "sharing") ? MF_CHECKED : 0), 2,
-      TrayLabel(tray_options_, "sharingLabel", "Allow remote connections").c_str());
+  if (!TrayChecked(tray_options_, "hideSharing")) {
+    AppendMenuW(menu, MF_STRING | (TrayChecked(tray_options_, "sharing") ? MF_CHECKED : 0), 2,
+        TrayLabel(tray_options_, "sharingLabel", "Allow remote connections").c_str());
+  }
   AppendMenuW(menu, MF_STRING | (TrayChecked(tray_options_, "autostart") ? MF_CHECKED : 0), 3,
       TrayLabel(tray_options_, "autostartLabel", "Start at login").c_str());
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
