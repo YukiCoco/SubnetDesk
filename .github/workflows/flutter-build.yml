@@ -73,12 +73,32 @@ jobs:
       target_version: Windows10
 
   build-for-windows-flutter:
-    name: ${{ matrix.job.target }}
+    name: ${{ matrix.job.target }}${{ matrix.variant.name-suffix }}
     needs: [build-RustDeskTempTopMostWindow, generate-bridge]
     runs-on: ${{ matrix.job.os }}
     strategy:
       fail-fast: false
       matrix:
+        # The controller variant connects to and controls other devices only: build.py
+        # --controller-only leaves the code for incoming sessions out at compile time, so it ships
+        # no virtual display driver or topmost-window helper and no MSI.
+        variant:
+          - {
+              name: full,
+              name-suffix: "",
+              build-args: "",
+              artifact-suffix: "",
+              package-prefix: subnetdesk,
+              portable-home: "",
+            }
+          - {
+              name: controller,
+              name-suffix: " (controller)",
+              build-args: "--controller-only",
+              artifact-suffix: "-controller",
+              package-prefix: subnetdesk-controller,
+              portable-home: "SubnetDesk Controller",
+            }
         job:
           # - { target: i686-pc-windows-msvc        , os: windows-2022                  }
           # - { target: x86_64-pc-windows-gnu       , os: windows-2022                  }
@@ -151,6 +171,8 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           prefix-key: ${{ matrix.job.os }}
+          # The variants compile different feature sets; keep their target dirs apart.
+          key: ${{ matrix.variant.name }}
 
       - name: Setup vcpkg with Github Actions binary cache
         uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11
@@ -183,16 +205,21 @@ jobs:
         run: |
           # Windows: build RustDesk
           # --hwcodec is shared by all Windows targets; per-target extras (e.g. --vram) come from the matrix
-          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }}
+          # --controller-only comes from the variant
+          python3 .\build.py --portable --flutter --skip-portable-pack --hwcodec ${{ matrix.job.build-args }} ${{ matrix.variant.build-args }}
+          if ($LASTEXITCODE -ne 0) { throw "build.py failed with exit code $LASTEXITCODE" }
           mv ./flutter/build/windows/${{ matrix.job.flutter-arch }}/runner/Release ./rustdesk
           Rename-Item ./rustdesk/rustdesk.exe SubnetDesk.exe
 
-          # Download usbmmidd_v2.zip and extract it to ./rustdesk
-          Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
-          Expand-Archive usbmmidd_v2.zip -DestinationPath .
-          Remove-Item -Path usbmmidd_v2\Win32 -Recurse
-          Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
-          mv -Force .\usbmmidd_v2 ./rustdesk
+          # The virtual display driver serves incoming sessions only.
+          if ("${{ matrix.variant.name }}" -eq "full") {
+            # Download usbmmidd_v2.zip and extract it to ./rustdesk
+            Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
+            Expand-Archive usbmmidd_v2.zip -DestinationPath .
+            Remove-Item -Path usbmmidd_v2\Win32 -Recurse
+            Remove-Item -Path "usbmmidd_v2\deviceinstaller64.exe", "usbmmidd_v2\deviceinstaller.exe", "usbmmidd_v2\usbmmidd.bat"
+            mv -Force .\usbmmidd_v2 ./rustdesk
+          }
 
       - name: find Runner.res
         # Windows: find Runner.res (compiled from ./flutter/windows/runner/Runner.rc), copy to ./Runner.res
@@ -212,7 +239,8 @@ jobs:
 
       - name: Download RustDeskTempTopMostWindow artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        if: ${{ inputs.upload-artifact }}
+        # Privacy mode for incoming sessions; the controller has none.
+        if: ${{ inputs.upload-artifact && matrix.variant.name == 'full' }}
         with:
           name: topmostwindow-artifacts-x64
           path: "./rustdesk"
@@ -221,7 +249,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: subnetdesk-unsigned-windows-${{ matrix.job.arch }}
+          name: subnetdesk-unsigned-windows-${{ matrix.job.arch }}${{ matrix.variant.artifact-suffix }}
           path: rustdesk
 
       - name: Sign SubnetDesk files
@@ -234,6 +262,10 @@ jobs:
       - name: Build self-extracted executable
         shell: bash
         if: env.UPLOAD_ARTIFACT == 'true'
+        env:
+          # Read at compile time: the controller unpacks into its own folder beside the launcher,
+          # so it can sit in the same folder as the full self-extractor.
+          SUBNETDESK_PORTABLE_HOME: ${{ matrix.variant.portable-home }}
         run: |
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
@@ -242,14 +274,15 @@ jobs:
           cargo test --locked -p rustdesk-portable-packer
           popd
           mkdir -p ./SignOutput
-          mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
+          mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/${{ matrix.variant.package-prefix }}-${{ env.VERSION }}-${{ matrix.job.arch }}.exe
 
       - name: Add MSBuild to PATH
         uses: microsoft/setup-msbuild@6fb02220983dee41ce7ae257b6f4d8f9bf5ed4ce # v2
 
       - name: Build msi
         # Builds the x64 MSI. The produced Package.msi is globbed since its bin/<platform>/ dir varies.
-        if: env.UPLOAD_ARTIFACT == 'true'
+        # The controller ships the self-extractor only: an MSI would install over the full app.
+        if: env.UPLOAD_ARTIFACT == 'true' && matrix.variant.name == 'full'
         run: |
           pushd ./res/msi
           python preprocess.py --arp --app-name SubnetDesk --manufacturer SubnetDesk -d ../../rustdesk
@@ -267,7 +300,7 @@ jobs:
           BASE_URL=${{ env.SIGN_BASE_URL }} SECRET_KEY=${{ secrets.SIGN_SECRET_KEY }} python3 res/job.py sign_files ./SignOutput
 
       - name: Package portable directory ZIP
-        if: env.UPLOAD_ARTIFACT == 'true'
+        if: env.UPLOAD_ARTIFACT == 'true' && matrix.variant.name == 'full'
         run: |
           python3 scripts/package_portable.py --runtime ./rustdesk --launcher ./rustdesk/SubnetDeskLauncher.exe --output ./target/portable/subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}-portable
           Copy-Item ./target/portable/subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}-portable.zip ./SignOutput/
@@ -276,7 +309,7 @@ jobs:
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: subnetdesk-windows-${{ matrix.job.arch }}
+          name: subnetdesk-windows-${{ matrix.job.arch }}${{ matrix.variant.artifact-suffix }}
           path: |
             ./SignOutput/subnetdesk-*.msi
             ./SignOutput/subnetdesk-*.zip
@@ -290,6 +323,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The controller builds only the .exe; skip patterns that match nothing.
+          shopt -s nullglob
           for asset in ./SignOutput/subnetdesk-*.msi ./SignOutput/subnetdesk-*.zip ./SignOutput/subnetdesk-*.exe; do
             bash scripts/upload_release_asset_with_retry.sh "$TAG_NAME" "$asset"
           done
@@ -449,12 +484,31 @@ jobs:
             ./SignOutput/subnetdesk-*.exe
 
   build-for-macOS:
-    name: ${{ matrix.job.target }}
+    name: ${{ matrix.job.target }}${{ matrix.variant.name-suffix }}
     runs-on: ${{ matrix.job.os }}
     needs: [generate-bridge]
     strategy:
       fail-fast: false
       matrix:
+        # The controller variant is its own app (SubnetDesk Controller.app, its own bundle id), so
+        # it installs beside the full app and asks macOS only for what controlling needs.
+        variant:
+          - {
+              name: full,
+              name-suffix: "",
+              artifact-suffix: "",
+              package-prefix: subnetdesk,
+              app-name: SubnetDesk,
+              app-path: ./flutter/build/macos/Build/Products/Release/SubnetDesk.app,
+            }
+          - {
+              name: controller,
+              name-suffix: " (controller)",
+              artifact-suffix: "-controller",
+              package-prefix: subnetdesk-controller,
+              app-name: "SubnetDesk Controller",
+              app-path: "./flutter/build/macos/Build/Products/Release/SubnetDesk Controller.app",
+            }
         job:
           - {
               target: aarch64-apple-darwin,
@@ -555,6 +609,8 @@ jobs:
       - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
         with:
           prefix-key: ${{ matrix.job.os }}
+          # The variants compile different feature sets; keep their target dirs apart.
+          key: ${{ matrix.variant.name }}
 
       - name: Restore bridge files
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -603,25 +659,38 @@ jobs:
             sed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_version = \"${MIN_MACOS_VERSION}\"/" Cargo.toml
             sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = ${MIN_MACOS_VERSION};/" flutter/macos/Runner.xcodeproj/project.pbxproj
           fi
-          ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
+          if [ "${{ matrix.variant.name }}" = "controller" ]; then
+            # The controller captures nothing on this Mac, so it takes none of the capture flags.
+            ./build.py --flutter --hwcodec --unix-file-copy-paste --controller-only
+          else
+            ./build.py --flutter --hwcodec --unix-file-copy-paste ${{ matrix.job.extra-build-args }}
+          fi
 
       - name: create unsigned dmg
         if: env.UPLOAD_ARTIFACT == 'true'
+        env:
+          APP_NAME: ${{ matrix.variant.app-name }}
+          APP_PATH: ${{ matrix.variant.app-path }}
+          DMG: ${{ matrix.variant.package-prefix }}-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
         run: |
           CREATE_DMG="$(command -v create-dmg)"
           CREATE_DMG="$(readlink -f "$CREATE_DMG")"
           sed -i -e 's/MAXIMUM_UNMOUNTING_ATTEMPTS=3/MAXIMUM_UNMOUNTING_ATTEMPTS=7/' "$CREATE_DMG"
-          create-dmg --icon "SubnetDesk.app" 200 190 --hide-extension "SubnetDesk.app" --window-size 800 400 --app-drop-link 600 185 subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg ./flutter/build/macos/Build/Products/Release/SubnetDesk.app
+          create-dmg --icon "$APP_NAME.app" 200 190 --hide-extension "$APP_NAME.app" --window-size 800 400 --app-drop-link 600 185 "$DMG" "$APP_PATH"
 
       - name: Upload unsigned macOS app
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: subnetdesk-unsigned-macos-${{ matrix.job.arch }}
-          path: subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg # can not upload the directory directly or tar.gz, which destroy the link structure, causing the codesign failed
+          name: subnetdesk-unsigned-macos-${{ matrix.job.arch }}${{ matrix.variant.artifact-suffix }}
+          path: ${{ matrix.variant.package-prefix }}-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg # can not upload the directory directly or tar.gz, which destroy the link structure, causing the codesign failed
 
       - name: Codesign app and create signed dmg
         if: env.MACOS_P12_BASE64 != '' && env.UPLOAD_ARTIFACT == 'true'
+        env:
+          APP_NAME: ${{ matrix.variant.app-name }}
+          APP_PATH: ${{ matrix.variant.app-path }}
+          DMG: ${{ matrix.variant.package-prefix }}-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
         run: |
           # Patch create-dmg to give more attempts to unmount image
           CREATE_DMG="$(command -v create-dmg)"
@@ -632,24 +701,24 @@ jobs:
           security unlock-keychain -p ${{ secrets.MACOS_P12_PASSWORD }} rustdesk.keychain
           # start sign the rustdesk.app and dmg
           rm -rf *.dmg || true
-          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict --entitlements ./flutter/macos/Runner/Release.entitlements ./flutter/build/macos/Build/Products/Release/SubnetDesk.app -vvv
-          create-dmg --icon "SubnetDesk.app" 200 190 --hide-extension "SubnetDesk.app" --window-size 800 400 --app-drop-link 600 185 subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg ./flutter/build/macos/Build/Products/Release/SubnetDesk.app
-          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg -vvv
+          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict --entitlements ./flutter/macos/Runner/Release.entitlements "$APP_PATH" -vvv
+          create-dmg --icon "$APP_NAME.app" 200 190 --hide-extension "$APP_NAME.app" --window-size 800 400 --app-drop-link 600 185 "$DMG" "$APP_PATH"
+          codesign --force --options runtime -s ${{ secrets.MACOS_CODESIGN_IDENTITY }} --deep --strict "$DMG" -vvv
           # notarize the architecture-specific SubnetDesk DMG
-          rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json --staple subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
+          rcodesign notary-submit --api-key-path ${{ github.workspace }}/rustdesk.json --staple "$DMG"
 
       - name: Upload macOS installer
         if: env.UPLOAD_ARTIFACT == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: subnetdesk-macos-${{ matrix.job.arch }}
-          path: subnetdesk-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
+          name: subnetdesk-macos-${{ matrix.job.arch }}${{ matrix.variant.artifact-suffix }}
+          path: ${{ matrix.variant.package-prefix }}-${{ env.VERSION }}-${{ matrix.job.arch }}.dmg
 
       - name: Publish DMG package
         if: env.PUBLISH_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/upload_release_asset_with_retry.sh "$TAG_NAME" "subnetdesk-${VERSION}-${{ matrix.job.arch }}.dmg"
+        run: bash scripts/upload_release_asset_with_retry.sh "$TAG_NAME" "${{ matrix.variant.package-prefix }}-${VERSION}-${{ matrix.job.arch }}.dmg"
 
   publish_unsigned:
     needs:
@@ -672,9 +741,21 @@ jobs:
           name: subnetdesk-unsigned-windows-x86_64
           path: ./windows-x86_64/
 
+      - name: Download Artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: subnetdesk-unsigned-macos-aarch64-controller
+          path: ./
+
+      - name: Download Artifacts
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: subnetdesk-unsigned-windows-x86_64-controller
+          path: ./windows-x86_64-controller/
+
       - name: Combine unsigned app
         run: |
-          tar czf subnetdesk-${{ env.VERSION }}-unsigned.tar.gz *.dmg windows-x86_64
+          tar czf subnetdesk-${{ env.VERSION }}-unsigned.tar.gz *.dmg windows-x86_64 windows-x86_64-controller
 
       - name: Publish unsigned app
         env:
@@ -733,11 +814,15 @@ jobs:
               const extension = name.split('.').pop();
               return extension ? extension.toUpperCase() : '下载';
             };
-            const cell = (targetArchitecture, targetPlatform) => {
+            // subnetdesk-controller-* is the build that only controls other devices.
+            const variant = (name) =>
+              name.toLowerCase().startsWith('subnetdesk-controller-') ? 'controller' : 'full';
+            const cell = (targetArchitecture, targetPlatform, targetVariant = 'full') => {
               const matches = assets
                 .filter((asset) =>
                   architecture(asset.name) === targetArchitecture &&
-                  platform(asset.name) === targetPlatform
+                  platform(asset.name) === targetPlatform &&
+                  variant(asset.name) === targetVariant
                 )
                 .sort((left, right) => left.name.localeCompare(right.name));
               if (matches.length === 0) return '—';
@@ -751,11 +836,15 @@ jobs:
               tag === 'nightly'
                 ? '> ⚠️ Nightly 是主分支自动构建的测试版本，仅保留最新一次构建产物。'
                 : '> 本版本提供 Windows x64（Windows 10/11）和 macOS Apple Silicon 安装包。',
+              '>',
+              '> 「仅控制端」只能连接并控制其他设备，其他设备无法连接到它；可以和完整版同时安装。',
               '',
               '| 系统 | 下载 |',
               '| --- | --- |',
               `| Windows x64 | ${cell('x86_64', 'windows')} |`,
+              `| Windows x64 · 仅控制端 | ${cell('x86_64', 'windows', 'controller')} |`,
               `| macOS Apple Silicon | ${cell('arm64', 'macos')} |`,
+              `| macOS Apple Silicon · 仅控制端 | ${cell('arm64', 'macos', 'controller')} |`,
               '<!-- subnetdesk-download-table:end -->',
             ].join('\n');
 

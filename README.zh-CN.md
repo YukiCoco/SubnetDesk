@@ -93,6 +93,8 @@ SubnetDesk 专注于一个明确场景：让本身已经网络互通的设备直
 
 发布构建只包含以上两个目标。Linux、Android、Windows ARM64、Intel Mac 与 Windows 7 不再提供安装包，如需使用请从源码构建。
 
+**仅控制端**：`subnetdesk-controller-*-x86_64.exe` 和 `subnetdesk-controller-*-aarch64.dmg` 只能连接并控制其他设备，其他设备无法连接到它，被控相关代码在编译时就已去掉。它以 SubnetDesk Controller 的名字和完整版并存，设置互不影响；在 macOS 上不需要屏幕录制和辅助功能权限。
+
 > [!NOTE]
 > 标注 **Pre-release** 的版本仍是发布候选版。[最新稳定版](https://github.com/zibo-chen/SubnetDesk/releases/latest)可能仍指向较早版本；[Nightly](https://github.com/zibo-chen/SubnetDesk/releases/tag/nightly) 用于体验开发中的改动。
 
@@ -190,6 +192,8 @@ git clone --recurse-submodules https://github.com/zibo-chen/SubnetDesk.git
 cd SubnetDesk
 ./build.py --flutter --hwcodec
 ```
+
+加上 `--controller-only` 即构建仅控制端版本（Windows 与 macOS）。
 
 构建需要 Rust、Flutter 和对应平台的原生依赖。固定工具版本、目标架构和完整打包步骤以[原生安装包工作流](.github/workflows/flutter-build.yml)为准。
 
