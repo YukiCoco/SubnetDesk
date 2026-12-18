@@ -2,6 +2,21 @@
 
 All notable SubnetDesk changes are documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Added a visitor window on desktop hosts. When a peer connects, a small always-on-top window lists every visitor with name, IP address, session type, and connected time, with a Disconnect button for each, plus chat, file activity, and voice-call answering. It collapses to its title bar and closes when the last visitor leaves. Headless Linux hosts keep the windowless connection manager.
+
+### Removed
+
+- Removed in-app software updates: the update checker and downloader, the About page update controls, the `software-update` build feature, and the signed update-manifest release job and its scripts. New versions are installed manually from GitHub Releases.
+- Release builds now cover only Windows x64 (Windows 10/11) and macOS Apple Silicon. Windows 7, Windows ARM64, Intel macOS, Linux, Android, and iOS packages are no longer built or published.
+
+### Changed
+
+- The Windows x64 portable package is now named `subnetdesk-<version>-x86_64-portable.zip` (previously `-x86_64-win10-portable.zip`).
+
 ## [2.0.0-rc.6] - 2026-11-15
 
 ### Fixed

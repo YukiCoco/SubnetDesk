@@ -23,10 +23,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows">
-  <img src="https://img.shields.io/badge/macOS-Intel%20%7C%20Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS">
-  <img src="https://img.shields.io/badge/Linux-x86__64%20%7C%20ARM64-FCC624?style=flat-square&logo=linux&logoColor=111111" alt="Linux">
-  <img src="https://img.shields.io/badge/Android-APK-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android">
+  <img src="https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS">
 </p>
 
 <p align="center">
@@ -76,37 +74,34 @@ SubnetDesk 专注于一个明确场景：让本身已经网络互通的设备直
 | 设备发现与直连 | mDNS 自动发现附近设备，也可通过 IPv4、IPv6 或主机名连接，默认 TCP 端口 `21118`。 |
 | 最近连接与收藏 | 从首页继续连接，收藏常用设备并按分组整理。 |
 | 本机接入管理 | 分别控制“可被发现”和“可被远程”，集中查看访问密码、系统权限与接入状态。 |
+| 来访提示 | 桌面端被控设备有人连入时，置顶小窗显示每位访客的名称、IP 地址、会话类型和连接时长，可一键断开。 |
 | 远程工具 | 远程控制、文件传输、终端、剪贴板和音频；具体能力取决于平台与被控端授权。 |
 | 会话窗口 | 通过标签切换会话，远控悬浮工具栏支持拖动、固定与自动收起。 |
 | 访问保护 | 用户名与密码认证、设备指纹核对、CIDR 来源网络白名单；被控端访问密码以 Argon2id 哈希保存。 |
 | 浏览器接入 | 可选开启 HTTPS Web 接入，通过支持 WebCodecs 的浏览器访问桌面端设备。 |
-| 桌面更新 | Windows／macOS 支持签名校验的更新流程；可用性取决于发布包配置，也可手动下载安装。 |
 
 <a id="download"></a>
 
 ## 📦 下载安装
 
-前往 **[GitHub Releases](https://github.com/zibo-chen/SubnetDesk/releases)** 选择 2.0 安装包，并按操作系统和 CPU 架构下载。普通 Intel／AMD 电脑选择 `x86_64`，Apple Silicon、Windows on ARM 和 ARM Linux 选择 `aarch64`／`ARM64`。
+前往 **[GitHub Releases](https://github.com/zibo-chen/SubnetDesk/releases)** 按操作系统下载安装包。
 
 | 平台 | 架构 | 安装包 |
 | --- | --- | --- |
-| Windows x64 | Intel／AMD 64 位 | 推荐 `*-x86_64-setup.exe` 安装版或 `*-x86_64-portable.zip` 绿色版（面向 Win7 SP1 及以上）；另有 Win10+ 专用包 |
-| Windows ARM64 | Windows on ARM | `*-aarch64-portable.zip`、`.msi`、自解压 `.exe`；不适用于 Win7 |
-| macOS | Intel、Apple Silicon | `.dmg` |
-| Linux | x86_64、ARM64 | `.deb`、`.rpm`、`.AppImage`、`.flatpak`；另提供 x86_64 Arch 包 |
-| Android | ARM64、ARMv7、x86_64、通用包 | `.apk` |
+| Windows 10/11 | x64（Intel／AMD 64 位） | `*-x86_64-portable.zip` 绿色版、`*-x86_64.msi`、自解压 `*-x86_64.exe` |
+| macOS | Apple Silicon | `*-aarch64.dmg` |
+
+发布构建只包含以上两个目标。Linux、Android、Windows ARM64、Intel Mac 与 Windows 7 不再提供安装包，如需使用请从源码构建。
 
 > [!NOTE]
 > 标注 **Pre-release** 的版本仍是发布候选版。[最新稳定版](https://github.com/zibo-chen/SubnetDesk/releases/latest)可能仍指向较早版本；[Nightly](https://github.com/zibo-chen/SubnetDesk/releases/tag/nightly) 用于体验开发中的改动。
 
 ### 安装与升级
 
-- **Windows**：绿色版请完整解压后运行顶层 `SubnetDesk.exe`，不要单独移动其中的程序文件。升级前从托盘退出，保留并备份 `userdata/`，其中包含配置、设备身份与日志。Win10+ 包带 `-win10-portable.zip` 后缀，或使用 `.msi`／自解压 `.exe`。Win7 构建范围与验证边界见[兼容包说明](docs/win7/README.md)。
-- **macOS**：打开对应架构的 `.dmg`，将 SubnetDesk 拖入“应用程序”。作为被控端时，按“本机”页提示授予屏幕录制和辅助功能权限。
-- **Linux**：按发行版选择安装包。2.0 提供常规桌面包，独立 DRM 无人值守／登录界面包暂缓发布；Wayland 与登录界面限制见[主机环境说明](docs/linux-host-readiness.md)。
-- **Android**：安装 `.apk`，不确定架构时选择 `universal` 通用包。作为被控端时，还需按应用提示授予屏幕共享和输入控制权限。
+- **Windows**：可安装 `.msi` 或运行自解压 `.exe`；绿色版请完整解压后运行顶层 `SubnetDesk.exe`，不要单独移动其中的程序文件。升级前从托盘退出，保留并备份 `userdata/`，其中包含配置、设备身份与日志。
+- **macOS**：打开 `.dmg`，将 SubnetDesk 拖入“应用程序”。作为被控端时，按“本机”页提示授予屏幕录制和辅助功能权限。
 
-Windows／macOS 可在 **设置 → 关于** 查看更新状态。若提示自动更新不可用，使用发布页手动升级；绿色版也使用手动升级。详见[更新机制说明](docs/automatic-updates.md)。
+SubnetDesk 不会自动更新。升级时请从发布页下载新版本覆盖安装；绿色版替换应用目录，并保留 `userdata/`。
 
 <a id="quick-start"></a>
 
@@ -182,7 +177,7 @@ workstation.local:21118
 
 与其他远程控制软件一样，请只向可信网络开放监听端口，使用高强度且不重复的密码，并尽可能通过另一条可信渠道核对设备指纹。
 
-会话数据、本地存储、更新请求和删除方式，请参阅 [SubnetDesk 隐私政策（英文）](PRIVACY.md)。
+会话数据、本地存储和删除方式，请参阅 [SubnetDesk 隐私政策（英文）](PRIVACY.md)。
 
 <a id="build-from-source"></a>
 

@@ -1,7 +1,7 @@
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::ipc::Connection;
 #[cfg(not(any(target_os = "ios")))]
-use crate::ipc::{self, Data};
+use crate::ipc::{self, CmLogin, Data};
 #[cfg(target_os = "windows")]
 use crate::{clipboard::ClipboardSide, ipc::ClipboardNonFile};
 #[cfg(target_os = "windows")]
@@ -138,6 +138,7 @@ pub struct Client {
     pub name: String,
     pub avatar: String,
     pub peer_id: String,
+    pub peer_address: String,
     pub keyboard: bool,
     pub clipboard: bool,
     pub audio: bool,
@@ -223,6 +224,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
         is_terminal: bool,
         port_forward: String,
         peer_id: String,
+        peer_address: String,
         name: String,
         avatar: String,
         authorized: bool,
@@ -248,6 +250,7 @@ impl<T: InvokeUiCM> ConnectionManager<T> {
             name: name.clone(),
             avatar,
             peer_id: peer_id.clone(),
+            peer_address,
             keyboard,
             clipboard,
             audio,
@@ -464,9 +467,10 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                         }
                         Ok(Some(data)) => {
                             match data {
-                                Data::Login{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch} => {
+                                Data::Login(login) => {
+                                    let CmLogin{id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, peer_address, name, avatar, authorized, keyboard, clipboard, audio, file, file_transfer_enabled: _file_transfer_enabled, restart, recording, block_input, privacy_mode, from_switch} = *login;
                                     log::debug!("conn_id: {}", id);
-                                    self.cm.add_connection(id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, name, avatar, authorized, keyboard, clipboard, audio, file, restart, recording, block_input, privacy_mode, from_switch, self.tx.clone());
+                                    self.cm.add_connection(id, is_file_transfer, is_view_camera, is_terminal, port_forward, peer_id, peer_address, name, avatar, authorized, keyboard, clipboard, audio, file, restart, recording, block_input, privacy_mode, from_switch, self.tx.clone());
                                     self.conn_id = id;
                                     #[cfg(target_os = "windows")]
                                     {
@@ -760,27 +764,29 @@ pub async fn start_listen<T: InvokeUiCM>(
     let mut write_jobs: Vec<fs::TransferJob> = Vec::new();
     loop {
         match rx.recv().await {
-            Some(Data::Login {
-                id,
-                is_file_transfer,
-                is_view_camera,
-                is_terminal,
-                port_forward,
-                peer_id,
-                name,
-                avatar,
-                authorized,
-                keyboard,
-                clipboard,
-                audio,
-                file,
-                restart,
-                recording,
-                block_input,
-                privacy_mode,
-                from_switch,
-                ..
-            }) => {
+            Some(Data::Login(login)) => {
+                let CmLogin {
+                    id,
+                    is_file_transfer,
+                    is_view_camera,
+                    is_terminal,
+                    port_forward,
+                    peer_id,
+                    peer_address,
+                    name,
+                    avatar,
+                    authorized,
+                    keyboard,
+                    clipboard,
+                    audio,
+                    file,
+                    restart,
+                    recording,
+                    block_input,
+                    privacy_mode,
+                    from_switch,
+                    ..
+                } = *login;
                 current_id = id;
                 cm.add_connection(
                     id,
@@ -789,6 +795,7 @@ pub async fn start_listen<T: InvokeUiCM>(
                     is_terminal,
                     port_forward,
                     peer_id,
+                    peer_address,
                     name,
                     avatar,
                     authorized,

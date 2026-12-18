@@ -1,6 +1,6 @@
 # SubnetDesk Privacy Policy
 
-Effective date: October 23, 2026
+Effective date: December 18, 2026
 
 This policy describes how the official SubnetDesk application, maintained by the contributors to [zibo-chen/SubnetDesk](https://github.com/zibo-chen/SubnetDesk), processes information. It covers version 1.3.0 and subsequent official releases; optional features are available only on supported versions and platforms. Modified builds and services operated by others may have different practices.
 
@@ -27,9 +27,9 @@ Session content is processed as needed to provide the connection. File transfers
 
 Local diagnostic logs can contain connection times, addresses, device or user names, file paths, operating system details, and errors. Desktop file logs normally rotate daily and retain up to 31 rotated files per logging process; settings, platform behavior, and inactive installations can affect how long files remain. Releases with diagnostic export can create a local support archive containing recent logs and system information. Export attempts to redact sensitive values, but you should review the archive before sharing it. Exporting does not automatically send it to the maintainers.
 
-## Update requests and external services
+## External services
 
-On supported Windows and macOS builds, automatic update checks are enabled by default. Checks request release metadata and signatures from GitHub over HTTPS. Downloads also contact GitHub and its release delivery infrastructure and occur when requested or when automatic downloads are enabled. Requests disclose the network source IP address and ordinary HTTP metadata, including a user agent containing the SubnetDesk version. They do not upload remote screen content, clipboard contents, files from your sessions, or access credentials. You can turn off automatic checks and downloads in the software update settings.
+The application does not check for or download updates. New versions are obtained manually from the release page.
 
 Opening project, documentation, release, or community links contacts the selected website. GitHub and other services you choose to use handle those requests under their own privacy policies, including the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). VPN, DNS, operating system, and network providers may also process connection metadata under their own arrangements.
 
@@ -41,7 +41,7 @@ Use SubnetDesk settings and session controls to restrict incoming access, config
 
 Saved settings and device records remain until you remove or reset them. Remove recent devices, favorites, trusted fingerprints, and remembered credentials using the available application controls; saved passwords can also be removed from your operating system credential manager. To reset all local data, stop SubnetDesk and its background components, then remove its configuration and log directories for every account that ran it, including any service account. This also removes saved device identity keys and causes other devices to see a new identity if keys are regenerated. Uninstalling alone may leave these files and credential entries behind.
 
-Delete downloaded updates, transferred files, recordings, exported diagnostics, clipboard history, and backups separately through the relevant application or operating system. Local copies have no project-enforced expiration. We cannot remotely erase files on your devices or copies held by another participant or service. Information you submit to GitHub or another support service follows that service's retention and deletion controls.
+Delete transferred files, recordings, exported diagnostics, clipboard history, and backups separately through the relevant application or operating system. Local copies have no project-enforced expiration. We cannot remotely erase files on your devices or copies held by another participant or service. Information you submit to GitHub or another support service follows that service's retention and deletion controls.
 
 ## Contact and policy changes
 

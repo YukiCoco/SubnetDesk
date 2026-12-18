@@ -318,30 +318,37 @@ pub enum DataPortableService {
     CmShowElevation(bool),
 }
 
+/// A new connection, as the host's connection manager (the visitor window) sees it.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct CmLogin {
+    pub id: i32,
+    pub is_file_transfer: bool,
+    pub is_view_camera: bool,
+    pub is_terminal: bool,
+    pub peer_id: String,
+    /// The controller's IP address.
+    pub peer_address: String,
+    pub name: String,
+    pub avatar: String,
+    pub authorized: bool,
+    pub port_forward: String,
+    pub keyboard: bool,
+    pub clipboard: bool,
+    pub audio: bool,
+    pub file: bool,
+    pub file_transfer_enabled: bool,
+    pub restart: bool,
+    pub recording: bool,
+    pub block_input: bool,
+    pub privacy_mode: bool,
+    pub from_switch: bool,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
 pub enum Data {
-    Login {
-        id: i32,
-        is_file_transfer: bool,
-        is_view_camera: bool,
-        is_terminal: bool,
-        peer_id: String,
-        name: String,
-        avatar: String,
-        authorized: bool,
-        port_forward: String,
-        keyboard: bool,
-        clipboard: bool,
-        audio: bool,
-        file: bool,
-        file_transfer_enabled: bool,
-        restart: bool,
-        recording: bool,
-        block_input: bool,
-        privacy_mode: bool,
-        from_switch: bool,
-    },
+    // Boxed so the largest payload does not set the size of every message.
+    Login(Box<CmLogin>),
     ChatMessage {
         text: String,
     },

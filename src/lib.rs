@@ -34,12 +34,6 @@ mod lan_proxy;
 mod lan_ui;
 mod host_permissions;
 mod lan_server;
-#[cfg(all(
-    feature = "flutter",
-    feature = "software-update",
-    not(any(target_os = "android", target_os = "ios"))
-))]
-mod software_update;
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub mod ui;
 mod version;

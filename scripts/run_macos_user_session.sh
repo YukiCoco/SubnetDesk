@@ -6,7 +6,7 @@ cd "$repo_root"
 native_root=${SUBNETDESK_NATIVE_ROOT:-"$repo_root/target/local-native-deps"}
 bash scripts/prepare_macos_native_deps.sh
 VCPKG_ROOT="$native_root" VCPKG_INSTALLED_ROOT="$native_root" \
-  cargo build --locked --lib --features flutter,software-update
+  cargo build --locked --lib --features flutter
 
 cd flutter
 flutter pub get

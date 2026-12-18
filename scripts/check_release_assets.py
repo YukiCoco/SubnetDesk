@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Require a complete cross-platform release before reporting publication success."""
+"""Require a complete release before reporting publication success."""
 
 import argparse
 import json
@@ -8,22 +8,14 @@ import re
 
 
 def required_assets(version):
+    """Releases ship Windows x64 and macOS Apple Silicon packages only."""
     prefix = f"subnetdesk-{version}"
-    names = {
+    return {
         f"{prefix}-x86_64-portable.zip",
-        f"{prefix}-x86_64-setup.exe",
-        f"{prefix}-universal-signed.apk",
-        f"{prefix}-ios-arm64-unsigned.ipa",
-        f"subnetdesk-unattended-wayland-{version}-x86_64.deb",
-        "subnetdesk-ios-installation.md",
+        f"{prefix}-x86_64.exe",
+        f"{prefix}-x86_64.msi",
+        f"{prefix}-aarch64.dmg",
     }
-    for arch in ("x86_64", "aarch64"):
-        for extension in ("deb", "AppImage", "flatpak", "dmg"):
-            names.add(f"{prefix}-{arch}.{extension}")
-        names.add(f"{prefix}-{arch}-signed.apk")
-        names.update({f"{prefix}-0.{arch}.rpm", f"{prefix}-0.{arch}-suse.rpm"})
-    names.add(f"{prefix}-armv7-signed.apk")
-    return names
 
 
 def validate(release, tag):

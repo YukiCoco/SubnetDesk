@@ -321,7 +321,7 @@ bool _isCmReadyToShow = false;
 showCmWindow({bool isStartup = false}) async {
   if (isStartup) {
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
-      size: kConnectionManagerWindowSizeClosedChat,
+      size: gFFI.serverModel.visitorWindowSize(),
       alwaysOnTop: true,
     );
     await windowManager.waitUntilReadyToShow(windowOptions, null);
@@ -333,20 +333,14 @@ showCmWindow({bool isStartup = false}) async {
       windowManager.setOpacity(1),
     ]);
     // ensure initial window size to be changed
-    await windowManager.setSizeAlignment(
-      kConnectionManagerWindowSizeClosedChat,
-      Alignment.topRight,
-    );
+    await gFFI.serverModel.fitVisitorWindow(alignTopRight: true);
     _isCmReadyToShow = true;
   } else if (_isCmReadyToShow) {
     if (await windowManager.getOpacity() != 1) {
       await windowManager.setOpacity(1);
       await windowManager.focus();
       await windowManager.minimize(); //needed
-      await windowManager.setSizeAlignment(
-        kConnectionManagerWindowSizeClosedChat,
-        Alignment.topRight,
-      );
+      await gFFI.serverModel.fitVisitorWindow(alignTopRight: true);
       windowOnTop(null);
     }
   }
@@ -355,7 +349,7 @@ showCmWindow({bool isStartup = false}) async {
 hideCmWindow({bool isStartup = false}) async {
   if (isStartup) {
     WindowOptions windowOptions = getHiddenTitleBarWindowOptions(
-      size: kConnectionManagerWindowSizeClosedChat,
+      size: gFFI.serverModel.visitorWindowSize(),
     );
     windowManager.setOpacity(0);
     await windowManager.waitUntilReadyToShow(windowOptions, null);

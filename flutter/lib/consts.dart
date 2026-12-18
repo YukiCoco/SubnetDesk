@@ -306,8 +306,17 @@ extension StringExtension on String {
   String get nonBreaking => replaceAll(' ', String.fromCharCode($nbsp));
 }
 
-const Size kConnectionManagerWindowSizeClosedChat = Size(300, 490);
-const Size kConnectionManagerWindowSizeOpenChat = Size(700, 490);
+// Host visitor window (the `--cm` window shown while peers are connected).
+const double kVisitorWindowWidth = 360;
+const double kVisitorWindowTitleHeight = 40;
+const double kVisitorRowHeight = 72;
+const double kVisitorListBottomPadding = 4;
+const int kVisitorWindowMaxRows = 4;
+// Room for the window border.
+const double kVisitorWindowChrome = 4;
+// Width and height once the chat or file-activity panel opens beside the list.
+const double kVisitorSidePageWidth = 380;
+const double kVisitorWindowSidePageHeight = 460;
 // Tabbar transition duration, now we remove the duration
 const Duration kTabTransitionDuration = Duration.zero;
 const double kEmptyMarginTop = 50;

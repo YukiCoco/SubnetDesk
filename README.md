@@ -23,10 +23,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows">
-  <img src="https://img.shields.io/badge/macOS-Intel%20%7C%20Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS">
-  <img src="https://img.shields.io/badge/Linux-x86__64%20%7C%20ARM64-FCC624?style=flat-square&logo=linux&logoColor=111111" alt="Linux">
-  <img src="https://img.shields.io/badge/Android-APK-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android">
+  <img src="https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows11&logoColor=white" alt="Windows">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-111111?style=flat-square&logo=apple&logoColor=white" alt="macOS">
 </p>
 
 <p align="center">
@@ -76,37 +74,34 @@ That makes it a good fit for home labs, offices, classrooms, on-site support, an
 | Discovery and direct connections | Find nearby devices over mDNS, or connect by IPv4, IPv6, or hostname. The default TCP port is `21118`. |
 | Recents and favorites | Continue a connection from Home and organize favorite devices into groups. |
 | Local access controls | Control discovery and incoming remote access separately; see password, system permission, and access readiness in one place. |
+| Visitor notice | On desktop hosts, a small always-on-top window lists every connected visitor with name, IP address, session type, and connected time, and disconnects any of them with one click. |
 | Remote tools | Remote control, file transfer, terminal, clipboard, and audio, subject to platform support and host permissions. |
 | Session windows | Switch between session tabs; drag, pin, or automatically hide the floating remote toolbar. |
 | Access protection | Username/password authentication, device fingerprint verification, and CIDR source allowlists. The host stores its access password as an Argon2id hash. |
 | Browser access | Optional HTTPS access to desktop hosts from a WebCodecs-capable browser. |
-| Desktop updates | Windows/macOS support signature-verified updates when configured in the release build; manual downloads remain available. |
 
 <a id="download"></a>
 
 ## 📦 Download
 
-Choose a 2.0 package from **[GitHub Releases](https://github.com/zibo-chen/SubnetDesk/releases)** for your operating system and CPU. Use `x86_64` for Intel/AMD PCs, and `aarch64`/`ARM64` for Apple Silicon, Windows on ARM, or ARM Linux.
+Choose a package from **[GitHub Releases](https://github.com/zibo-chen/SubnetDesk/releases)** for your operating system.
 
-| Platform | Architectures | Packages |
+| Platform | Architecture | Packages |
 | --- | --- | --- |
-| Windows x64 | Intel/AMD 64-bit | Recommended: `*-x86_64-setup.exe` or `*-x86_64-portable.zip` (targeting Win7 SP1 and later); separate Win10+ packages are also available |
-| Windows ARM64 | Windows on ARM | `*-aarch64-portable.zip`, `.msi`, self-extracting `.exe`; not for Win7 |
-| macOS | Intel, Apple Silicon | `.dmg` |
-| Linux | x86_64, ARM64 | `.deb`, `.rpm`, `.AppImage`, `.flatpak`; Arch package on x86_64 |
-| Android | ARM64, ARMv7, x86_64, universal | `.apk` |
+| Windows 10/11 | x64 (Intel/AMD 64-bit) | `*-x86_64-portable.zip`, `*-x86_64.msi`, self-extracting `*-x86_64.exe` |
+| macOS | Apple Silicon | `*-aarch64.dmg` |
+
+Release builds cover only these two targets. Linux, Android, Windows ARM64, Intel Macs, and Windows 7 are no longer published; build them from source.
 
 > [!NOTE]
 > A release marked **Pre-release** is still a release candidate. The [latest stable link](https://github.com/zibo-chen/SubnetDesk/releases/latest) may point to an earlier version. [Nightly](https://github.com/zibo-chen/SubnetDesk/releases/tag/nightly) contains development changes.
 
 ### Install and upgrade
 
-- **Windows**: Extract the complete portable ZIP and launch the top-level `SubnetDesk.exe`; keep the directory together. Exit from the tray before upgrading, and preserve a backup of `userdata/`, which contains configuration, device identity, and logs. Win10+ builds use the `-win10-portable.zip` suffix, MSI, or self-extracting EXE. See the [Win7 package notes](docs/win7/README.md) for scope and validation limits.
-- **macOS**: Open the DMG for your architecture and drag SubnetDesk into Applications. To receive remote connections, follow the screen recording and accessibility permission prompts in This device.
-- **Linux**: Choose the package for your distribution. 2.0 ships regular desktop packages; the separate DRM unattended/login-screen package is on hold. See [host readiness notes](docs/linux-host-readiness.md) for Wayland and login-screen limits.
-- **Android**: Install the APK; choose `universal` if unsure of your architecture. Receiving remote connections also requires the screen-sharing and input permissions requested by the app.
+- **Windows**: Install the MSI or run the self-extracting EXE, or extract the complete portable ZIP and launch the top-level `SubnetDesk.exe`; keep the directory together. Exit from the tray before upgrading, and preserve a backup of `userdata/`, which contains configuration, device identity, and logs.
+- **macOS**: Open the DMG and drag SubnetDesk into Applications. To receive remote connections, follow the screen recording and accessibility permission prompts in This device.
 
-On Windows/macOS, check update status under **Settings → About**. If automatic updates are unavailable, upgrade from Releases manually; portable builds also use manual upgrades. See [automatic updates](docs/automatic-updates.md).
+SubnetDesk does not update itself. To upgrade, download the new package from Releases and install it over the existing version; portable builds replace the application directory and keep `userdata/`.
 
 <a id="quick-start"></a>
 
@@ -182,7 +177,7 @@ Enable **Web remote access** in the desktop host's **LAN · Settings** and confi
 
 As with any remote-control software, expose the listening port only to trusted networks, use a strong unique password, and verify fingerprints through a separate trusted channel when possible.
 
-See the [SubnetDesk Privacy Policy](PRIVACY.md) for session data, local storage, update requests, and deletion controls.
+See the [SubnetDesk Privacy Policy](PRIVACY.md) for session data, local storage, and deletion controls.
 
 <a id="build-from-source"></a>
 

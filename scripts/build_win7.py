@@ -71,7 +71,7 @@ def main():
     parser.add_argument("--flutter-sdk", type=Path)
     parser.add_argument("--print-commands", action="store_true")
     args = parser.parse_args()
-    command = cargo_command(args.arch, "-p", "rustdesk", "--features", "flutter,software-update", "--lib")
+    command = cargo_command(args.arch, "-p", "rustdesk", "--features", "flutter", "--lib")
     if args.print_commands:
         print(subprocess.list2cmdline(command))
         print("flutter build windows --release --no-pub (RustDesk custom engine "

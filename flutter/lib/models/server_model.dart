@@ -11,7 +11,6 @@ import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../common.dart';
-import '../desktop/pages/server_page.dart' as desktop;
 import '../desktop/widgets/tabbar_widget.dart';
 import '../mobile/pages/server_page.dart';
 import 'model.dart';
@@ -33,7 +32,8 @@ class ServerModel with ChangeNotifier {
 
   final List<Client> _clients = [];
 
-  Timer? cmHiddenTimer;
+  bool _visitorWindowCollapsed = false;
+  Size? _visitorWindowSizeApplied;
 
   final _wakelockKey = UniqueKey();
 
@@ -52,6 +52,9 @@ class ServerModel with ChangeNotifier {
   bool get showElevation => _showElevation;
 
   List<Client> get clients => _clients;
+
+  /// The desktop visitor window shows only its title bar.
+  bool get visitorWindowCollapsed => _visitorWindowCollapsed;
 
   final controller = ScrollController();
 
@@ -395,24 +398,71 @@ class ServerModel with ChangeNotifier {
   }
 
   void _addTab(Client client) {
+    // The visitor window lists clients itself; the tabs only track which client the
+    // chat and file-activity panel shows.
     tabController.add(TabInfo(
         key: client.id.toString(),
         label: client.name,
         closable: false,
         onTap: () {},
-        page: desktop.buildConnectionCard(client)));
+        page: const Offstage()));
+    if (desktopType == DesktopType.cm) {
+      // A new visitor must be visible, even if the window was collapsed.
+      _visitorWindowCollapsed = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        tabController.onSelected?.call(client.id.toString());
+      });
+    }
     Future.delayed(Duration.zero, () async {
       if (!hideCm) windowOnTop(null);
     });
-    // Only do the hidden task when on Desktop.
-    if (isDesktop) {
-      cmHiddenTimer = Timer(const Duration(seconds: 3), () {
-        if (!hideCm) windowManager.minimize();
-        cmHiddenTimer = null;
-      });
-    }
     parent.target?.chatModel
         .updateConnIdOfKey(MessageKey(client.peerId, client.id));
+  }
+
+  /// Size of the desktop visitor window for the current visitors. [sidePage] defaults to
+  /// whether the chat or file-activity panel is open.
+  Size visitorWindowSize({bool? sidePage}) {
+    if (sidePage ?? parent.target?.chatModel.isShowCMSidePage ?? false) {
+      return const Size(kVisitorWindowWidth + kVisitorSidePageWidth,
+          kVisitorWindowSidePageHeight);
+    }
+    if (_visitorWindowCollapsed) {
+      return const Size(
+          kVisitorWindowWidth, kVisitorWindowTitleHeight + kVisitorWindowChrome);
+    }
+    final rows = _clients.length.clamp(1, kVisitorWindowMaxRows);
+    return Size(
+        kVisitorWindowWidth,
+        kVisitorWindowTitleHeight +
+            rows * kVisitorRowHeight +
+            kVisitorListBottomPadding +
+            kVisitorWindowChrome);
+  }
+
+  /// Resizes the visitor window to [visitorWindowSize]. A plain resize keeps the window
+  /// where the user dragged it; [alignTopRight] also moves it to the top-right corner.
+  Future<void> fitVisitorWindow(
+      {bool? sidePage, bool alignTopRight = false}) async {
+    final size = visitorWindowSize(sidePage: sidePage);
+    if (!alignTopRight && size == _visitorWindowSizeApplied) return;
+    _visitorWindowSizeApplied = size;
+    if (alignTopRight) {
+      await windowManager.setSizeAlignment(size, Alignment.topRight);
+    } else {
+      await windowManager.setSize(size);
+    }
+  }
+
+  Future<void> setVisitorWindowCollapsed(bool collapsed) async {
+    final chatModel = parent.target?.chatModel;
+    if (collapsed && chatModel != null && chatModel.isShowCMSidePage) {
+      await chatModel.toggleCMSidePage();
+    }
+    if (_visitorWindowCollapsed == collapsed) return;
+    _visitorWindowCollapsed = collapsed;
+    notifyListeners();
+    await fitVisitorWindow();
   }
 
   handleVoiceCall(Client client, bool accept) {
@@ -544,6 +594,7 @@ class ServerModel with ChangeNotifier {
             showVoiceCallDialog(client);
           } else {
             // Has incoming phone call, let's set the window on top.
+            _visitorWindowCollapsed = false;
             Future.delayed(Duration.zero, () {
               windowOnTop(null);
             });
@@ -594,6 +645,8 @@ class Client {
   String name = "";
   String avatar = "";
   String peerId = ""; // peer user's id,show at app
+  String peerAddress = ""; // controller IP address
+  DateTime connectedAt = DateTime.now();
   bool keyboard = false;
   bool clipboard = false;
   bool audio = false;
@@ -623,6 +676,7 @@ class Client {
     name = json['name'];
     avatar = json['avatar'] ?? '';
     peerId = json['peer_id'];
+    peerAddress = json['peer_address'] ?? '';
     keyboard = json['keyboard'];
     clipboard = json['clipboard'];
     audio = json['audio'];
@@ -648,6 +702,7 @@ class Client {
     data['name'] = name;
     data['avatar'] = avatar;
     data['peer_id'] = peerId;
+    data['peer_address'] = peerAddress;
     data['keyboard'] = keyboard;
     data['clipboard'] = clipboard;
     data['audio'] = audio;

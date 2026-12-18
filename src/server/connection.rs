@@ -1903,13 +1903,14 @@ impl Connection {
     }
 
     fn try_start_cm(&mut self, peer_id: String, name: String, authorized: bool) {
-        self.send_to_cm(ipc::Data::Login {
+        self.send_to_cm(ipc::Data::Login(Box::new(ipc::CmLogin {
             id: self.inner.id(),
             is_file_transfer: self.file_transfer.is_some(),
             is_view_camera: self.view_camera,
             is_terminal: self.terminal,
             port_forward: self.port_forward_address.clone(),
             peer_id,
+            peer_address: self.ip.clone(),
             name,
             avatar: self.lr.avatar.clone(),
             authorized,
@@ -1923,7 +1924,7 @@ impl Connection {
             block_input: self.block_input,
             privacy_mode: self.privacy_mode,
             from_switch: false,
-        });
+        })));
     }
 
     #[inline]
@@ -5424,9 +5425,15 @@ impl Connection {
     }
 }
 
+/// `--cm` opens the visitor window on the host's desktop. A headless Linux host has no
+/// desktop to show it on, so it keeps the windowless connection manager.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-fn connection_manager_launch_args() -> Vec<&'static str> {
-    vec!["--cm-no-ui"]
+fn connection_manager_launch_args(headless: bool) -> Vec<&'static str> {
+    if headless {
+        vec!["--cm-no-ui"]
+    } else {
+        vec!["--cm"]
+    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -5460,7 +5467,7 @@ async fn start_ipc(
         }
     }
     if stream.is_none() {
-        let args = connection_manager_launch_args();
+        let args = connection_manager_launch_args(headless_cm);
         #[allow(unused_mut)]
         #[cfg(target_os = "linux")]
         let mut user = None;
@@ -6540,8 +6547,9 @@ mod test {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[test]
-    fn lan_connection_manager_is_always_headless() {
-        assert_eq!(connection_manager_launch_args(), vec!["--cm-no-ui"]);
+    fn desktop_hosts_show_the_visitor_window() {
+        assert_eq!(connection_manager_launch_args(false), vec!["--cm"]);
+        assert_eq!(connection_manager_launch_args(true), vec!["--cm-no-ui"]);
     }
 
     fn msg(set: impl FnOnce(&mut Message)) -> Message {

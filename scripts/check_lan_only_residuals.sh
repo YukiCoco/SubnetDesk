@@ -139,11 +139,6 @@ if ! job_is_disabled build-for-windows-sciter .github/workflows/flutter-build.ym
   failed=1
 fi
 
-if ! job_is_disabled build-rustdesk-linux-sciter .github/workflows/flutter-build.yml; then
-  echo 'LAN-only residual check failed: legacy Linux UI release job is not disabled' >&2
-  failed=1
-fi
-
 if [[ $failed -ne 0 ]]; then
   exit 1
 fi
