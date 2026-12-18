@@ -446,6 +446,20 @@ class MainFlutterWindow: NSWindow {
                         NSWorkspace.shared.open($0)
                     }
                     result(opened)
+                case "openPrivacySettings":
+                    guard let pane = call.arguments as? String,
+                          ["Privacy_Accessibility", "Privacy_ScreenCapture"].contains(pane) else {
+                        result(false)
+                        break
+                    }
+                    let urls = [
+                        "x-apple.systempreferences:com.apple.preference.security?\(pane)",
+                        "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)"
+                    ]
+                    let opened = urls.compactMap(URL.init(string:)).contains {
+                        NSWorkspace.shared.open($0)
+                    }
+                    result(opened)
                 case "bumpMouse":
                     var dx = 0
                     var dy = 0

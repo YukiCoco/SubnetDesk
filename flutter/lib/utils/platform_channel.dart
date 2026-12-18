@@ -72,6 +72,17 @@ class RdPlatformChannel {
     );
   }
 
+  /// Opens a System Settings > Privacy & Security pane, such as
+  /// `Privacy_Accessibility` or `Privacy_ScreenCapture`.
+  Future<bool> openPrivacySettings(String pane) async {
+    assert(isMacOS);
+    return await _hostMethodChannel.invokeMethod<bool>(
+          "openPrivacySettings",
+          pane,
+        ) ??
+        false;
+  }
+
   Future<bool> openLocalNetworkSettings() async {
     assert(isMacOS);
     return await _hostMethodChannel.invokeMethod<bool>(
