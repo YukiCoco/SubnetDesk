@@ -844,6 +844,44 @@ export interface LanServerHello {
   signature: Uint8Array;
 }
 
+export interface LanConnectionRefused {
+  reason: LanConnectionRefused_Reason;
+  source_ip: string;
+}
+
+export enum LanConnectionRefused_Reason {
+  UNSPECIFIED = 0,
+  SOURCE_NETWORK = 1,
+  UNRECOGNIZED = -1,
+}
+
+export function lanConnectionRefused_ReasonFromJSON(object: any): LanConnectionRefused_Reason {
+  switch (object) {
+    case 0:
+    case "UNSPECIFIED":
+      return LanConnectionRefused_Reason.UNSPECIFIED;
+    case 1:
+    case "SOURCE_NETWORK":
+      return LanConnectionRefused_Reason.SOURCE_NETWORK;
+    case -1:
+    case "UNRECOGNIZED":
+    default:
+      return LanConnectionRefused_Reason.UNRECOGNIZED;
+  }
+}
+
+export function lanConnectionRefused_ReasonToJSON(object: LanConnectionRefused_Reason): string {
+  switch (object) {
+    case LanConnectionRefused_Reason.UNSPECIFIED:
+      return "UNSPECIFIED";
+    case LanConnectionRefused_Reason.SOURCE_NETWORK:
+      return "SOURCE_NETWORK";
+    case LanConnectionRefused_Reason.UNRECOGNIZED:
+    default:
+      return "UNRECOGNIZED";
+  }
+}
+
 export interface LanLoginRequest {
   access_username: string;
   access_password: Uint8Array;
@@ -868,6 +906,7 @@ export interface LoginRequest {
   hwid: Uint8Array;
   avatar: string;
   lan_login?: LanLoginRequest | undefined;
+  receive_desktop_file_drop: boolean;
 }
 
 export interface Terminal {
@@ -882,6 +921,17 @@ export interface Auth2FA {
 
 export interface ChatMessage {
   text: string;
+}
+
+export interface DesktopFileDropItem {
+  path: string;
+  name: string;
+  directory: boolean;
+  size: bigint;
+}
+
+export interface DesktopFileDrop {
+  items: DesktopFileDropItem[];
 }
 
 export interface Features {
@@ -1106,7 +1156,11 @@ export interface FileResponse {
   error?: FileTransferError | undefined;
   done?: FileTransferDone | undefined;
   digest?: FileTransferDigest | undefined;
-  empty_dirs?: ReadEmptyDirsResponse | undefined;
+  empty_dirs?:
+    | ReadEmptyDirsResponse
+    | undefined;
+  /** A single uploaded file was saved by the receiver. */
+  file_committed?: FileTransferDone | undefined;
 }
 
 export interface FileTransferDigest {
@@ -1120,6 +1174,12 @@ export interface FileTransferDigest {
   transferred_size: bigint;
   /** For resume. Indicates if the transfer is a resume. */
   is_resume: boolean;
+  /**
+   * `is_resume` can let the controlled side know whether to check the `.digest` file.
+   * When `is_resume` is false, `.digest` exists, the same file does not exist,
+   * the controlled side should not check `.digest`, it should confirm with a new transfer request.
+   */
+  supports_large_resume_offset: boolean;
 }
 
 export interface FileTransferBlock {
@@ -1181,7 +1241,11 @@ export interface FileTransferSendConfirmRequest {
   id: number;
   file_num: number;
   skip?: boolean | undefined;
-  offset_blk?: number | undefined;
+  offset_blk?:
+    | number
+    | undefined;
+  /** Used with offset_blk when both peers support large offsets. */
+  resume_offset_bytes: bigint;
 }
 
 export interface FileTransferDone {
@@ -1327,6 +1391,25 @@ export interface CaptureDisplays {
 export interface ToggleVirtualDisplay {
   display: number;
   on: boolean;
+}
+
+export interface VirtualDisplayModeRequest {
+  session_id: string;
+  resolution?: Resolution | undefined;
+  request_id: string;
+  /** Zero leaves the Windows scale as configured. */
+  scale_percent: number;
+  /** Empty opens a virtual display. */
+  display_name: string;
+}
+
+export interface VirtualDisplayModeResult {
+  session_id: string;
+  display_name: string;
+  error: string;
+  request_id: string;
+  applied_scale_percent: number;
+  scale_error: string;
 }
 
 export interface TogglePrivacyMode {
@@ -1830,6 +1913,9 @@ export interface Misc {
   change_display_resolution?: DisplayResolution | undefined;
   message_query?: MessageQuery | undefined;
   follow_current_display?: number | undefined;
+  virtual_display_mode_request?: VirtualDisplayModeRequest | undefined;
+  virtual_display_mode_result?: VirtualDisplayModeResult | undefined;
+  desktop_file_drop?: DesktopFileDrop | undefined;
 }
 
 export interface VoiceCallRequest {
@@ -1996,6 +2082,7 @@ export interface Message {
   lan_client_hello?: LanClientHello | undefined;
   lan_server_hello?: LanServerHello | undefined;
   port_forward_channel?: PortForwardChannel | undefined;
+  lan_connection_refused?: LanConnectionRefused | undefined;
 }
 
 function createBaseEncodedVideoFrame(): EncodedVideoFrame {
@@ -3198,6 +3285,82 @@ export const LanServerHello: MessageFns<LanServerHello> = {
   },
 };
 
+function createBaseLanConnectionRefused(): LanConnectionRefused {
+  return { reason: 0, source_ip: "" };
+}
+
+export const LanConnectionRefused: MessageFns<LanConnectionRefused> = {
+  encode(message: LanConnectionRefused, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.reason !== 0) {
+      writer.uint32(8).int32(message.reason);
+    }
+    if (message.source_ip !== "") {
+      writer.uint32(18).string(message.source_ip);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): LanConnectionRefused {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseLanConnectionRefused();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 8) {
+            break;
+          }
+
+          message.reason = reader.int32() as any;
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.source_ip = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): LanConnectionRefused {
+    return {
+      reason: isSet(object.reason) ? lanConnectionRefused_ReasonFromJSON(object.reason) : 0,
+      source_ip: isSet(object.source_ip) ? globalThis.String(object.source_ip) : "",
+    };
+  },
+
+  toJSON(message: LanConnectionRefused): unknown {
+    const obj: any = {};
+    if (message.reason !== 0) {
+      obj.reason = lanConnectionRefused_ReasonToJSON(message.reason);
+    }
+    if (message.source_ip !== "") {
+      obj.source_ip = message.source_ip;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<LanConnectionRefused>, I>>(base?: I): LanConnectionRefused {
+    return LanConnectionRefused.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<LanConnectionRefused>, I>>(object: I): LanConnectionRefused {
+    const message = createBaseLanConnectionRefused();
+    message.reason = object.reason ?? 0;
+    message.source_ip = object.source_ip ?? "";
+    return message;
+  },
+};
+
 function createBaseLanLoginRequest(): LanLoginRequest {
   return { access_username: "", access_password: new Uint8Array(0), credential_revision_hint: 0n };
 }
@@ -3314,6 +3477,7 @@ function createBaseLoginRequest(): LoginRequest {
     hwid: new Uint8Array(0),
     avatar: "",
     lan_login: undefined,
+    receive_desktop_file_drop: false,
   };
 }
 
@@ -3372,6 +3536,9 @@ export const LoginRequest: MessageFns<LoginRequest> = {
     }
     if (message.lan_login !== undefined) {
       LanLoginRequest.encode(message.lan_login, writer.uint32(146).fork()).join();
+    }
+    if (message.receive_desktop_file_drop !== false) {
+      writer.uint32(152).bool(message.receive_desktop_file_drop);
     }
     return writer;
   },
@@ -3519,6 +3686,14 @@ export const LoginRequest: MessageFns<LoginRequest> = {
           message.lan_login = LanLoginRequest.decode(reader, reader.uint32());
           continue;
         }
+        case 19: {
+          if (tag !== 152) {
+            break;
+          }
+
+          message.receive_desktop_file_drop = reader.bool();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -3547,6 +3722,9 @@ export const LoginRequest: MessageFns<LoginRequest> = {
       hwid: isSet(object.hwid) ? bytesFromBase64(object.hwid) : new Uint8Array(0),
       avatar: isSet(object.avatar) ? globalThis.String(object.avatar) : "",
       lan_login: isSet(object.lan_login) ? LanLoginRequest.fromJSON(object.lan_login) : undefined,
+      receive_desktop_file_drop: isSet(object.receive_desktop_file_drop)
+        ? globalThis.Boolean(object.receive_desktop_file_drop)
+        : false,
     };
   },
 
@@ -3603,6 +3781,9 @@ export const LoginRequest: MessageFns<LoginRequest> = {
     if (message.lan_login !== undefined) {
       obj.lan_login = LanLoginRequest.toJSON(message.lan_login);
     }
+    if (message.receive_desktop_file_drop !== false) {
+      obj.receive_desktop_file_drop = message.receive_desktop_file_drop;
+    }
     return obj;
   },
 
@@ -3642,6 +3823,7 @@ export const LoginRequest: MessageFns<LoginRequest> = {
     message.lan_login = (object.lan_login !== undefined && object.lan_login !== null)
       ? LanLoginRequest.fromPartial(object.lan_login)
       : undefined;
+    message.receive_desktop_file_drop = object.receive_desktop_file_drop ?? false;
     return message;
   },
 };
@@ -3834,6 +4016,179 @@ export const ChatMessage: MessageFns<ChatMessage> = {
   fromPartial<I extends Exact<DeepPartial<ChatMessage>, I>>(object: I): ChatMessage {
     const message = createBaseChatMessage();
     message.text = object.text ?? "";
+    return message;
+  },
+};
+
+function createBaseDesktopFileDropItem(): DesktopFileDropItem {
+  return { path: "", name: "", directory: false, size: 0n };
+}
+
+export const DesktopFileDropItem: MessageFns<DesktopFileDropItem> = {
+  encode(message: DesktopFileDropItem, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.path !== "") {
+      writer.uint32(10).string(message.path);
+    }
+    if (message.name !== "") {
+      writer.uint32(18).string(message.name);
+    }
+    if (message.directory !== false) {
+      writer.uint32(24).bool(message.directory);
+    }
+    if (message.size !== 0n) {
+      if (BigInt.asUintN(64, message.size) !== message.size) {
+        throw new globalThis.Error("value provided for field message.size of type uint64 too large");
+      }
+      writer.uint32(32).uint64(message.size);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DesktopFileDropItem {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseDesktopFileDropItem();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.path = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.name = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 24) {
+            break;
+          }
+
+          message.directory = reader.bool();
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.size = reader.uint64() as bigint;
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): DesktopFileDropItem {
+    return {
+      path: isSet(object.path) ? globalThis.String(object.path) : "",
+      name: isSet(object.name) ? globalThis.String(object.name) : "",
+      directory: isSet(object.directory) ? globalThis.Boolean(object.directory) : false,
+      size: isSet(object.size) ? BigInt(object.size) : 0n,
+    };
+  },
+
+  toJSON(message: DesktopFileDropItem): unknown {
+    const obj: any = {};
+    if (message.path !== "") {
+      obj.path = message.path;
+    }
+    if (message.name !== "") {
+      obj.name = message.name;
+    }
+    if (message.directory !== false) {
+      obj.directory = message.directory;
+    }
+    if (message.size !== 0n) {
+      obj.size = message.size.toString();
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DesktopFileDropItem>, I>>(base?: I): DesktopFileDropItem {
+    return DesktopFileDropItem.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DesktopFileDropItem>, I>>(object: I): DesktopFileDropItem {
+    const message = createBaseDesktopFileDropItem();
+    message.path = object.path ?? "";
+    message.name = object.name ?? "";
+    message.directory = object.directory ?? false;
+    message.size = object.size ?? 0n;
+    return message;
+  },
+};
+
+function createBaseDesktopFileDrop(): DesktopFileDrop {
+  return { items: [] };
+}
+
+export const DesktopFileDrop: MessageFns<DesktopFileDrop> = {
+  encode(message: DesktopFileDrop, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.items) {
+      DesktopFileDropItem.encode(v!, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DesktopFileDrop {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseDesktopFileDrop();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.items.push(DesktopFileDropItem.decode(reader, reader.uint32()));
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): DesktopFileDrop {
+    return {
+      items: globalThis.Array.isArray(object?.items)
+        ? object.items.map((e: any) => DesktopFileDropItem.fromJSON(e))
+        : [],
+    };
+  },
+
+  toJSON(message: DesktopFileDrop): unknown {
+    const obj: any = {};
+    if (message.items?.length) {
+      obj.items = message.items.map((e) => DesktopFileDropItem.toJSON(e));
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DesktopFileDrop>, I>>(base?: I): DesktopFileDrop {
+    return DesktopFileDrop.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DesktopFileDrop>, I>>(object: I): DesktopFileDrop {
+    const message = createBaseDesktopFileDrop();
+    message.items = object.items?.map((e) => DesktopFileDropItem.fromPartial(e)) || [];
     return message;
   },
 };
@@ -6910,6 +7265,7 @@ function createBaseFileResponse(): FileResponse {
     done: undefined,
     digest: undefined,
     empty_dirs: undefined,
+    file_committed: undefined,
   };
 }
 
@@ -6932,6 +7288,9 @@ export const FileResponse: MessageFns<FileResponse> = {
     }
     if (message.empty_dirs !== undefined) {
       ReadEmptyDirsResponse.encode(message.empty_dirs, writer.uint32(50).fork()).join();
+    }
+    if (message.file_committed !== undefined) {
+      FileTransferDone.encode(message.file_committed, writer.uint32(58).fork()).join();
     }
     return writer;
   },
@@ -6991,6 +7350,14 @@ export const FileResponse: MessageFns<FileResponse> = {
           message.empty_dirs = ReadEmptyDirsResponse.decode(reader, reader.uint32());
           continue;
         }
+        case 7: {
+          if (tag !== 58) {
+            break;
+          }
+
+          message.file_committed = FileTransferDone.decode(reader, reader.uint32());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -7008,6 +7375,7 @@ export const FileResponse: MessageFns<FileResponse> = {
       done: isSet(object.done) ? FileTransferDone.fromJSON(object.done) : undefined,
       digest: isSet(object.digest) ? FileTransferDigest.fromJSON(object.digest) : undefined,
       empty_dirs: isSet(object.empty_dirs) ? ReadEmptyDirsResponse.fromJSON(object.empty_dirs) : undefined,
+      file_committed: isSet(object.file_committed) ? FileTransferDone.fromJSON(object.file_committed) : undefined,
     };
   },
 
@@ -7030,6 +7398,9 @@ export const FileResponse: MessageFns<FileResponse> = {
     }
     if (message.empty_dirs !== undefined) {
       obj.empty_dirs = ReadEmptyDirsResponse.toJSON(message.empty_dirs);
+    }
+    if (message.file_committed !== undefined) {
+      obj.file_committed = FileTransferDone.toJSON(message.file_committed);
     }
     return obj;
   },
@@ -7055,6 +7426,9 @@ export const FileResponse: MessageFns<FileResponse> = {
     message.empty_dirs = (object.empty_dirs !== undefined && object.empty_dirs !== null)
       ? ReadEmptyDirsResponse.fromPartial(object.empty_dirs)
       : undefined;
+    message.file_committed = (object.file_committed !== undefined && object.file_committed !== null)
+      ? FileTransferDone.fromPartial(object.file_committed)
+      : undefined;
     return message;
   },
 };
@@ -7069,6 +7443,7 @@ function createBaseFileTransferDigest(): FileTransferDigest {
     is_identical: false,
     transferred_size: 0n,
     is_resume: false,
+    supports_large_resume_offset: false,
   };
 }
 
@@ -7106,6 +7481,9 @@ export const FileTransferDigest: MessageFns<FileTransferDigest> = {
     }
     if (message.is_resume !== false) {
       writer.uint32(64).bool(message.is_resume);
+    }
+    if (message.supports_large_resume_offset !== false) {
+      writer.uint32(72).bool(message.supports_large_resume_offset);
     }
     return writer;
   },
@@ -7181,6 +7559,14 @@ export const FileTransferDigest: MessageFns<FileTransferDigest> = {
           message.is_resume = reader.bool();
           continue;
         }
+        case 9: {
+          if (tag !== 72) {
+            break;
+          }
+
+          message.supports_large_resume_offset = reader.bool();
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -7200,6 +7586,9 @@ export const FileTransferDigest: MessageFns<FileTransferDigest> = {
       is_identical: isSet(object.is_identical) ? globalThis.Boolean(object.is_identical) : false,
       transferred_size: isSet(object.transferred_size) ? BigInt(object.transferred_size) : 0n,
       is_resume: isSet(object.is_resume) ? globalThis.Boolean(object.is_resume) : false,
+      supports_large_resume_offset: isSet(object.supports_large_resume_offset)
+        ? globalThis.Boolean(object.supports_large_resume_offset)
+        : false,
     };
   },
 
@@ -7229,6 +7618,9 @@ export const FileTransferDigest: MessageFns<FileTransferDigest> = {
     if (message.is_resume !== false) {
       obj.is_resume = message.is_resume;
     }
+    if (message.supports_large_resume_offset !== false) {
+      obj.supports_large_resume_offset = message.supports_large_resume_offset;
+    }
     return obj;
   },
 
@@ -7245,6 +7637,7 @@ export const FileTransferDigest: MessageFns<FileTransferDigest> = {
     message.is_identical = object.is_identical ?? false;
     message.transferred_size = object.transferred_size ?? 0n;
     message.is_resume = object.is_resume ?? false;
+    message.supports_large_resume_offset = object.supports_large_resume_offset ?? false;
     return message;
   },
 };
@@ -7590,7 +7983,7 @@ export const FileTransferSendRequest: MessageFns<FileTransferSendRequest> = {
 };
 
 function createBaseFileTransferSendConfirmRequest(): FileTransferSendConfirmRequest {
-  return { id: 0, file_num: 0, skip: undefined, offset_blk: undefined };
+  return { id: 0, file_num: 0, skip: undefined, offset_blk: undefined, resume_offset_bytes: 0n };
 }
 
 export const FileTransferSendConfirmRequest: MessageFns<FileTransferSendConfirmRequest> = {
@@ -7606,6 +7999,12 @@ export const FileTransferSendConfirmRequest: MessageFns<FileTransferSendConfirmR
     }
     if (message.offset_blk !== undefined) {
       writer.uint32(32).uint32(message.offset_blk);
+    }
+    if (message.resume_offset_bytes !== 0n) {
+      if (BigInt.asUintN(64, message.resume_offset_bytes) !== message.resume_offset_bytes) {
+        throw new globalThis.Error("value provided for field message.resume_offset_bytes of type uint64 too large");
+      }
+      writer.uint32(40).uint64(message.resume_offset_bytes);
     }
     return writer;
   },
@@ -7649,6 +8048,14 @@ export const FileTransferSendConfirmRequest: MessageFns<FileTransferSendConfirmR
           message.offset_blk = reader.uint32();
           continue;
         }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.resume_offset_bytes = reader.uint64() as bigint;
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -7664,6 +8071,7 @@ export const FileTransferSendConfirmRequest: MessageFns<FileTransferSendConfirmR
       file_num: isSet(object.file_num) ? globalThis.Number(object.file_num) : 0,
       skip: isSet(object.skip) ? globalThis.Boolean(object.skip) : undefined,
       offset_blk: isSet(object.offset_blk) ? globalThis.Number(object.offset_blk) : undefined,
+      resume_offset_bytes: isSet(object.resume_offset_bytes) ? BigInt(object.resume_offset_bytes) : 0n,
     };
   },
 
@@ -7681,6 +8089,9 @@ export const FileTransferSendConfirmRequest: MessageFns<FileTransferSendConfirmR
     if (message.offset_blk !== undefined) {
       obj.offset_blk = Math.round(message.offset_blk);
     }
+    if (message.resume_offset_bytes !== 0n) {
+      obj.resume_offset_bytes = message.resume_offset_bytes.toString();
+    }
     return obj;
   },
 
@@ -7695,6 +8106,7 @@ export const FileTransferSendConfirmRequest: MessageFns<FileTransferSendConfirmR
     message.file_num = object.file_num ?? 0;
     message.skip = object.skip ?? undefined;
     message.offset_blk = object.offset_blk ?? undefined;
+    message.resume_offset_bytes = object.resume_offset_bytes ?? 0n;
     return message;
   },
 };
@@ -9833,6 +10245,272 @@ export const ToggleVirtualDisplay: MessageFns<ToggleVirtualDisplay> = {
   },
 };
 
+function createBaseVirtualDisplayModeRequest(): VirtualDisplayModeRequest {
+  return { session_id: "", resolution: undefined, request_id: "", scale_percent: 0, display_name: "" };
+}
+
+export const VirtualDisplayModeRequest: MessageFns<VirtualDisplayModeRequest> = {
+  encode(message: VirtualDisplayModeRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.session_id !== "") {
+      writer.uint32(10).string(message.session_id);
+    }
+    if (message.resolution !== undefined) {
+      Resolution.encode(message.resolution, writer.uint32(18).fork()).join();
+    }
+    if (message.request_id !== "") {
+      writer.uint32(26).string(message.request_id);
+    }
+    if (message.scale_percent !== 0) {
+      writer.uint32(32).uint32(message.scale_percent);
+    }
+    if (message.display_name !== "") {
+      writer.uint32(42).string(message.display_name);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): VirtualDisplayModeRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseVirtualDisplayModeRequest();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.session_id = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.resolution = Resolution.decode(reader, reader.uint32());
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.request_id = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 32) {
+            break;
+          }
+
+          message.scale_percent = reader.uint32();
+          continue;
+        }
+        case 5: {
+          if (tag !== 42) {
+            break;
+          }
+
+          message.display_name = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): VirtualDisplayModeRequest {
+    return {
+      session_id: isSet(object.session_id) ? globalThis.String(object.session_id) : "",
+      resolution: isSet(object.resolution) ? Resolution.fromJSON(object.resolution) : undefined,
+      request_id: isSet(object.request_id) ? globalThis.String(object.request_id) : "",
+      scale_percent: isSet(object.scale_percent) ? globalThis.Number(object.scale_percent) : 0,
+      display_name: isSet(object.display_name) ? globalThis.String(object.display_name) : "",
+    };
+  },
+
+  toJSON(message: VirtualDisplayModeRequest): unknown {
+    const obj: any = {};
+    if (message.session_id !== "") {
+      obj.session_id = message.session_id;
+    }
+    if (message.resolution !== undefined) {
+      obj.resolution = Resolution.toJSON(message.resolution);
+    }
+    if (message.request_id !== "") {
+      obj.request_id = message.request_id;
+    }
+    if (message.scale_percent !== 0) {
+      obj.scale_percent = Math.round(message.scale_percent);
+    }
+    if (message.display_name !== "") {
+      obj.display_name = message.display_name;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<VirtualDisplayModeRequest>, I>>(base?: I): VirtualDisplayModeRequest {
+    return VirtualDisplayModeRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<VirtualDisplayModeRequest>, I>>(object: I): VirtualDisplayModeRequest {
+    const message = createBaseVirtualDisplayModeRequest();
+    message.session_id = object.session_id ?? "";
+    message.resolution = (object.resolution !== undefined && object.resolution !== null)
+      ? Resolution.fromPartial(object.resolution)
+      : undefined;
+    message.request_id = object.request_id ?? "";
+    message.scale_percent = object.scale_percent ?? 0;
+    message.display_name = object.display_name ?? "";
+    return message;
+  },
+};
+
+function createBaseVirtualDisplayModeResult(): VirtualDisplayModeResult {
+  return { session_id: "", display_name: "", error: "", request_id: "", applied_scale_percent: 0, scale_error: "" };
+}
+
+export const VirtualDisplayModeResult: MessageFns<VirtualDisplayModeResult> = {
+  encode(message: VirtualDisplayModeResult, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.session_id !== "") {
+      writer.uint32(10).string(message.session_id);
+    }
+    if (message.display_name !== "") {
+      writer.uint32(18).string(message.display_name);
+    }
+    if (message.error !== "") {
+      writer.uint32(26).string(message.error);
+    }
+    if (message.request_id !== "") {
+      writer.uint32(34).string(message.request_id);
+    }
+    if (message.applied_scale_percent !== 0) {
+      writer.uint32(40).uint32(message.applied_scale_percent);
+    }
+    if (message.scale_error !== "") {
+      writer.uint32(50).string(message.scale_error);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): VirtualDisplayModeResult {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const end = length === undefined ? reader.len : reader.pos + length;
+    const message = createBaseVirtualDisplayModeResult();
+    while (reader.pos < end) {
+      const tag = reader.uint32();
+      switch (tag >>> 3) {
+        case 1: {
+          if (tag !== 10) {
+            break;
+          }
+
+          message.session_id = reader.string();
+          continue;
+        }
+        case 2: {
+          if (tag !== 18) {
+            break;
+          }
+
+          message.display_name = reader.string();
+          continue;
+        }
+        case 3: {
+          if (tag !== 26) {
+            break;
+          }
+
+          message.error = reader.string();
+          continue;
+        }
+        case 4: {
+          if (tag !== 34) {
+            break;
+          }
+
+          message.request_id = reader.string();
+          continue;
+        }
+        case 5: {
+          if (tag !== 40) {
+            break;
+          }
+
+          message.applied_scale_percent = reader.uint32();
+          continue;
+        }
+        case 6: {
+          if (tag !== 50) {
+            break;
+          }
+
+          message.scale_error = reader.string();
+          continue;
+        }
+      }
+      if ((tag & 7) === 4 || tag === 0) {
+        break;
+      }
+      reader.skip(tag & 7);
+    }
+    return message;
+  },
+
+  fromJSON(object: any): VirtualDisplayModeResult {
+    return {
+      session_id: isSet(object.session_id) ? globalThis.String(object.session_id) : "",
+      display_name: isSet(object.display_name) ? globalThis.String(object.display_name) : "",
+      error: isSet(object.error) ? globalThis.String(object.error) : "",
+      request_id: isSet(object.request_id) ? globalThis.String(object.request_id) : "",
+      applied_scale_percent: isSet(object.applied_scale_percent) ? globalThis.Number(object.applied_scale_percent) : 0,
+      scale_error: isSet(object.scale_error) ? globalThis.String(object.scale_error) : "",
+    };
+  },
+
+  toJSON(message: VirtualDisplayModeResult): unknown {
+    const obj: any = {};
+    if (message.session_id !== "") {
+      obj.session_id = message.session_id;
+    }
+    if (message.display_name !== "") {
+      obj.display_name = message.display_name;
+    }
+    if (message.error !== "") {
+      obj.error = message.error;
+    }
+    if (message.request_id !== "") {
+      obj.request_id = message.request_id;
+    }
+    if (message.applied_scale_percent !== 0) {
+      obj.applied_scale_percent = Math.round(message.applied_scale_percent);
+    }
+    if (message.scale_error !== "") {
+      obj.scale_error = message.scale_error;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<VirtualDisplayModeResult>, I>>(base?: I): VirtualDisplayModeResult {
+    return VirtualDisplayModeResult.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<VirtualDisplayModeResult>, I>>(object: I): VirtualDisplayModeResult {
+    const message = createBaseVirtualDisplayModeResult();
+    message.session_id = object.session_id ?? "";
+    message.display_name = object.display_name ?? "";
+    message.error = object.error ?? "";
+    message.request_id = object.request_id ?? "";
+    message.applied_scale_percent = object.applied_scale_percent ?? 0;
+    message.scale_error = object.scale_error ?? "";
+    return message;
+  },
+};
+
 function createBaseTogglePrivacyMode(): TogglePrivacyMode {
   return { impl_key: "", on: false };
 }
@@ -11789,6 +12467,9 @@ function createBaseMisc(): Misc {
     change_display_resolution: undefined,
     message_query: undefined,
     follow_current_display: undefined,
+    virtual_display_mode_request: undefined,
+    virtual_display_mode_result: undefined,
+    desktop_file_drop: undefined,
   };
 }
 
@@ -11892,6 +12573,15 @@ export const Misc: MessageFns<Misc> = {
     }
     if (message.follow_current_display !== undefined) {
       writer.uint32(304).int32(message.follow_current_display);
+    }
+    if (message.virtual_display_mode_request !== undefined) {
+      VirtualDisplayModeRequest.encode(message.virtual_display_mode_request, writer.uint32(314).fork()).join();
+    }
+    if (message.virtual_display_mode_result !== undefined) {
+      VirtualDisplayModeResult.encode(message.virtual_display_mode_result, writer.uint32(322).fork()).join();
+    }
+    if (message.desktop_file_drop !== undefined) {
+      DesktopFileDrop.encode(message.desktop_file_drop, writer.uint32(330).fork()).join();
     }
     return writer;
   },
@@ -12167,6 +12857,30 @@ export const Misc: MessageFns<Misc> = {
           message.follow_current_display = reader.int32();
           continue;
         }
+        case 39: {
+          if (tag !== 314) {
+            break;
+          }
+
+          message.virtual_display_mode_request = VirtualDisplayModeRequest.decode(reader, reader.uint32());
+          continue;
+        }
+        case 40: {
+          if (tag !== 322) {
+            break;
+          }
+
+          message.virtual_display_mode_result = VirtualDisplayModeResult.decode(reader, reader.uint32());
+          continue;
+        }
+        case 41: {
+          if (tag !== 330) {
+            break;
+          }
+
+          message.desktop_file_drop = DesktopFileDrop.decode(reader, reader.uint32());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -12236,6 +12950,15 @@ export const Misc: MessageFns<Misc> = {
       message_query: isSet(object.message_query) ? MessageQuery.fromJSON(object.message_query) : undefined,
       follow_current_display: isSet(object.follow_current_display)
         ? globalThis.Number(object.follow_current_display)
+        : undefined,
+      virtual_display_mode_request: isSet(object.virtual_display_mode_request)
+        ? VirtualDisplayModeRequest.fromJSON(object.virtual_display_mode_request)
+        : undefined,
+      virtual_display_mode_result: isSet(object.virtual_display_mode_result)
+        ? VirtualDisplayModeResult.fromJSON(object.virtual_display_mode_result)
+        : undefined,
+      desktop_file_drop: isSet(object.desktop_file_drop)
+        ? DesktopFileDrop.fromJSON(object.desktop_file_drop)
         : undefined,
     };
   },
@@ -12341,6 +13064,15 @@ export const Misc: MessageFns<Misc> = {
     if (message.follow_current_display !== undefined) {
       obj.follow_current_display = Math.round(message.follow_current_display);
     }
+    if (message.virtual_display_mode_request !== undefined) {
+      obj.virtual_display_mode_request = VirtualDisplayModeRequest.toJSON(message.virtual_display_mode_request);
+    }
+    if (message.virtual_display_mode_result !== undefined) {
+      obj.virtual_display_mode_result = VirtualDisplayModeResult.toJSON(message.virtual_display_mode_result);
+    }
+    if (message.desktop_file_drop !== undefined) {
+      obj.desktop_file_drop = DesktopFileDrop.toJSON(message.desktop_file_drop);
+    }
     return obj;
   },
 
@@ -12420,6 +13152,17 @@ export const Misc: MessageFns<Misc> = {
       ? MessageQuery.fromPartial(object.message_query)
       : undefined;
     message.follow_current_display = object.follow_current_display ?? undefined;
+    message.virtual_display_mode_request =
+      (object.virtual_display_mode_request !== undefined && object.virtual_display_mode_request !== null)
+        ? VirtualDisplayModeRequest.fromPartial(object.virtual_display_mode_request)
+        : undefined;
+    message.virtual_display_mode_result =
+      (object.virtual_display_mode_result !== undefined && object.virtual_display_mode_result !== null)
+        ? VirtualDisplayModeResult.fromPartial(object.virtual_display_mode_result)
+        : undefined;
+    message.desktop_file_drop = (object.desktop_file_drop !== undefined && object.desktop_file_drop !== null)
+      ? DesktopFileDrop.fromPartial(object.desktop_file_drop)
+      : undefined;
     return message;
   },
 };
@@ -14262,6 +15005,7 @@ function createBaseMessage(): Message {
     lan_client_hello: undefined,
     lan_server_hello: undefined,
     port_forward_channel: undefined,
+    lan_connection_refused: undefined,
   };
 }
 
@@ -14368,6 +15112,9 @@ export const Message: MessageFns<Message> = {
     }
     if (message.port_forward_channel !== undefined) {
       PortForwardChannel.encode(message.port_forward_channel, writer.uint32(282).fork()).join();
+    }
+    if (message.lan_connection_refused !== undefined) {
+      LanConnectionRefused.encode(message.lan_connection_refused, writer.uint32(290).fork()).join();
     }
     return writer;
   },
@@ -14643,6 +15390,14 @@ export const Message: MessageFns<Message> = {
           message.port_forward_channel = PortForwardChannel.decode(reader, reader.uint32());
           continue;
         }
+        case 36: {
+          if (tag !== 290) {
+            break;
+          }
+
+          message.lan_connection_refused = LanConnectionRefused.decode(reader, reader.uint32());
+          continue;
+        }
       }
       if ((tag & 7) === 4 || tag === 0) {
         break;
@@ -14702,6 +15457,9 @@ export const Message: MessageFns<Message> = {
       lan_server_hello: isSet(object.lan_server_hello) ? LanServerHello.fromJSON(object.lan_server_hello) : undefined,
       port_forward_channel: isSet(object.port_forward_channel)
         ? PortForwardChannel.fromJSON(object.port_forward_channel)
+        : undefined,
+      lan_connection_refused: isSet(object.lan_connection_refused)
+        ? LanConnectionRefused.fromJSON(object.lan_connection_refused)
         : undefined,
     };
   },
@@ -14807,6 +15565,9 @@ export const Message: MessageFns<Message> = {
     if (message.port_forward_channel !== undefined) {
       obj.port_forward_channel = PortForwardChannel.toJSON(message.port_forward_channel);
     }
+    if (message.lan_connection_refused !== undefined) {
+      obj.lan_connection_refused = LanConnectionRefused.toJSON(message.lan_connection_refused);
+    }
     return obj;
   },
 
@@ -14909,6 +15670,10 @@ export const Message: MessageFns<Message> = {
     message.port_forward_channel = (object.port_forward_channel !== undefined && object.port_forward_channel !== null)
       ? PortForwardChannel.fromPartial(object.port_forward_channel)
       : undefined;
+    message.lan_connection_refused =
+      (object.lan_connection_refused !== undefined && object.lan_connection_refused !== null)
+        ? LanConnectionRefused.fromPartial(object.lan_connection_refused)
+        : undefined;
     return message;
   },
 };
