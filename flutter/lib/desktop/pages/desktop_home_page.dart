@@ -2273,12 +2273,10 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         bind.mainGotoInstall();
         break;
       case SetupReadinessIssue.screenRecording:
-        bind.mainIsCanScreenRecording(prompt: true);
-        watchIsCanScreenRecording = true;
+        await _requestScreenRecording();
         break;
       case SetupReadinessIssue.accessibility:
-        bind.mainIsProcessTrusted(prompt: true);
-        watchIsProcessTrust = true;
+        await _requestAccessibility();
         break;
       case SetupReadinessIssue.inputMonitoring:
         bind.mainIsCanInputMonitoring(prompt: true);
@@ -2301,6 +2299,25 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         break;
     }
     if (mounted) setState(() {});
+  }
+
+  // macOS shows these prompts only while the app has no entry in the privacy
+  // list. An entry left by an earlier build (ad-hoc signatures change on every
+  // build) makes the request silent, so also open the matching settings pane.
+  Future<void> _requestScreenRecording() async {
+    if (!bind.mainIsCanScreenRecording(prompt: true)) {
+      await RdPlatformChannel.instance
+          .openPrivacySettings('Privacy_ScreenCapture');
+    }
+    watchIsCanScreenRecording = true;
+  }
+
+  Future<void> _requestAccessibility() async {
+    if (!bind.mainIsProcessTrusted(prompt: true)) {
+      await RdPlatformChannel.instance
+          .openPrivacySettings('Privacy_Accessibility');
+    }
+    watchIsProcessTrust = true;
   }
 
   Widget _buildBlock({required Widget child}) {
@@ -2484,20 +2501,14 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           "Permissions",
           "config_screen",
           "Configure",
-          () async {
-            bind.mainIsCanScreenRecording(prompt: true);
-            watchIsCanScreenRecording = true;
-          },
+          _requestScreenRecording,
         );
       } else if (!isOutgoingOnly && !bind.mainIsProcessTrusted(prompt: false)) {
         return buildInstallCard(
           "Permissions",
           "config_acc",
           "Configure",
-          () async {
-            bind.mainIsProcessTrusted(prompt: true);
-            watchIsProcessTrust = true;
-          },
+          _requestAccessibility,
         );
       } else if (!bind.isIncomingOnly() &&
           !bind.mainIsCanInputMonitoring(prompt: false)) {
