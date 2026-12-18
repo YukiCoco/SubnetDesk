@@ -115,13 +115,31 @@ jobs:
           version: ${{ env.LLVM_VERSION }}
 
       - name: Install flutter
-        id: flutter
-        # subosito only ships an x64 Windows SDK (Flutter's release manifest lists x64 only).
-        uses: subosito/flutter-action@2783a3f08e1baf891508463f8c6653c258246225  # v2.12.0; https://github.com/subosito/flutter-action/issues/277
-        with:
-          channel: "stable"
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          architecture: x64
+        # subosito/flutter-action extracts the SDK with `unzip`, which the windows-2022 image no
+        # longer ships; its setup then reports success without installing Flutter. Install the
+        # same stable x64 archive directly, verified against Flutter's release manifest, and
+        # extract it with the image's 7-Zip.
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://storage.googleapis.com/flutter_infra_release/releases'
+          $release = (Invoke-RestMethod "$base/releases_windows.json").releases |
+            Where-Object { $_.channel -eq 'stable' -and $_.version -eq $env:FLUTTER_VERSION -and (-not $_.dart_sdk_arch -or $_.dart_sdk_arch -eq 'x64') } |
+            Select-Object -First 1
+          if (-not $release) { throw "Flutter $env:FLUTTER_VERSION (stable, x64) is not in the release manifest" }
+          $zip = Join-Path $env:RUNNER_TEMP (Split-Path $release.archive -Leaf)
+          curl.exe -fsSL --retry 5 -o $zip "$base/$($release.archive)"
+          if ($LASTEXITCODE -ne 0) { throw "Downloading Flutter failed with exit code $LASTEXITCODE" }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $release.sha256) { throw "The Flutter archive does not match its manifest checksum" }
+          $sdk = Join-Path $env:RUNNER_TEMP 'flutter-sdk'
+          7z x $zip "-o$sdk" -y -bso0 -bsp0
+          if ($LASTEXITCODE -ne 0) { throw "Extracting Flutter failed with exit code $LASTEXITCODE" }
+          Remove-Item $zip
+          $root = Join-Path $sdk 'flutter'
+          "FLUTTER_ROOT=$root", "PUB_CACHE=$root\.pub-cache" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "$root\bin", "$root\bin\cache\dart-sdk\bin", "$root\.pub-cache\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          & "$root\bin\flutter.bat" --version
+          if ($LASTEXITCODE -ne 0) { throw "flutter --version failed with exit code $LASTEXITCODE" }
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # v1
