@@ -234,6 +234,16 @@ jobs:
         command: build
         args: --locked --features flutter --target=${{ matrix.job.target }}
 
+    - name: Build the controller-only library and check it has no host code
+      shell: bash
+      run: |
+        lib=target/${{ matrix.job.target }}/debug/liblibrustdesk.so
+        cp "$lib" "$RUNNER_TEMP/full-librustdesk.so"
+        # `host` is a default feature; this is the build that build.py --controller-only makes.
+        cargo build --locked --no-default-features --features use_dasp,flutter --lib --target=${{ matrix.job.target }}
+        bash scripts/check_controller_symbols.sh "$lib" "$RUNNER_TEMP/full-librustdesk.so"
+        rm "$RUNNER_TEMP/full-librustdesk.so"
+
     - name: clean
       shell: bash
       run: |

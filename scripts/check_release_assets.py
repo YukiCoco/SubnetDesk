@@ -8,13 +8,17 @@ import re
 
 
 def required_assets(version):
-    """Releases ship Windows x64 and macOS Apple Silicon packages only."""
+    """Releases ship Windows x64 and macOS Apple Silicon packages only, each also as the
+    controller-only build (a self-extracting EXE and a DMG)."""
     prefix = f"subnetdesk-{version}"
+    controller = f"subnetdesk-controller-{version}"
     return {
         f"{prefix}-x86_64-portable.zip",
         f"{prefix}-x86_64.exe",
         f"{prefix}-x86_64.msi",
         f"{prefix}-aarch64.dmg",
+        f"{controller}-x86_64.exe",
+        f"{controller}-aarch64.dmg",
     }
 
 

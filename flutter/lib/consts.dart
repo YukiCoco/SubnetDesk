@@ -46,6 +46,12 @@ const String kPeerPlatformWebDesktop = "WebDesktop";
 
 const double kScrollbarThickness = 12.0;
 
+/// Whether this build contains the controlled side. The controller-only build passes
+/// `--dart-define=SUBNETDESK_HOST=false`, so everything guarded by this constant is
+/// left out of the compiled app.
+const bool kHostEnabled =
+    bool.fromEnvironment('SUBNETDESK_HOST', defaultValue: true);
+
 /// [kAppTypeMain] used by 'Desktop Main Page' , 'Mobile (Client and Server)', "Install Page"
 const String kAppTypeMain = "main";
 

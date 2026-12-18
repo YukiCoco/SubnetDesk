@@ -1,4 +1,6 @@
-use base::message_proto::{Message, VoiceCallRequest, VoiceCallResponse};
+#[cfg(feature = "host")]
+use base::message_proto::VoiceCallResponse;
+use base::message_proto::{Message, VoiceCallRequest};
 use hbb_common::get_time;
 use scrap::CodecFormat;
 use std::collections::HashMap;
@@ -23,6 +25,7 @@ pub fn new_voice_call_request(is_connect: bool) -> Message {
     msg
 }
 
+#[cfg(feature = "host")]
 #[inline]
 pub fn new_voice_call_response(request_timestamp: i64, accepted: bool) -> Message {
     let mut resp = VoiceCallResponse::new();

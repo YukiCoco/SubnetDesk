@@ -167,7 +167,11 @@ pub fn get_cursor() -> ResultType<Option<u64>> {
         #[allow(invalid_value)]
         let mut ci: CURSORINFO = mem::MaybeUninit::uninit().assume_init();
         ci.cbSize = std::mem::size_of::<CURSORINFO>() as _;
-        if crate::portable_service::client::get_cursor_info(&mut ci) == FALSE {
+        #[cfg(feature = "host")]
+        let ok = crate::portable_service::client::get_cursor_info(&mut ci);
+        #[cfg(not(feature = "host"))]
+        let ok = GetCursorInfo(&mut ci);
+        if ok == FALSE {
             return Err(io::Error::last_os_error().into());
         }
         if ci.flags & CURSOR_SHOWING == 0 {
@@ -2145,6 +2149,7 @@ pub fn run_as_system(arg: &str) -> ResultType<()> {
     Ok(())
 }
 
+#[cfg(feature = "host")]
 pub fn elevate_or_run_as_system(is_setup: bool, is_elevate: bool, is_run_as_system: bool) {
     // avoid possible run recursively due to failed run.
     log::info!(

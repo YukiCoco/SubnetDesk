@@ -6,7 +6,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 workflow="$repo_root/.github/workflows/flutter-build.yml"
 uploader="$repo_root/scripts/upload_release_asset_with_retry.sh"
 
-grep -Fq 'bash scripts/upload_release_asset_with_retry.sh "$TAG_NAME" "subnetdesk-${VERSION}-${{ matrix.job.arch }}.dmg"' "$workflow"
+grep -Fq 'bash scripts/upload_release_asset_with_retry.sh "$TAG_NAME" "${{ matrix.variant.package-prefix }}-${VERSION}-${{ matrix.job.arch }}.dmg"' "$workflow"
 
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT

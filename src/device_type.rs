@@ -1,6 +1,7 @@
 //! Cosmetic hardware metadata. Unknown hardware falls back to a desktop;
 //! running in a service or without DISPLAY does not make a machine a server.
 
+#[cfg(feature = "host")]
 use hbb_common::log;
 
 pub(crate) fn normalize(value: &str) -> &'static str {
@@ -15,6 +16,7 @@ pub(crate) fn normalize(value: &str) -> &'static str {
     }
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn local() -> &'static str {
     lazy_static::lazy_static! {
         static ref DETECTED: &'static str = detect();
@@ -24,7 +26,10 @@ pub(crate) fn local() -> &'static str {
 
 // SMBIOS Type 3, Chassis Type. Bit 7 is the chassis-lock flag.
 // https://learn.microsoft.com/windows/win32/cimwin32prov/win32-systemenclosure
-#[cfg(any(target_os = "windows", target_os = "linux", test))]
+#[cfg(any(
+    all(feature = "host", any(target_os = "windows", target_os = "linux")),
+    test
+))]
 fn from_chassis(value: u8) -> Option<&'static str> {
     match value & 0x7f {
         8..=10 | 14 => Some("laptop"),
@@ -37,7 +42,7 @@ fn from_chassis(value: u8) -> Option<&'static str> {
     }
 }
 
-#[cfg(any(target_os = "macos", target_os = "android"))]
+#[cfg(all(feature = "host", any(target_os = "macos", target_os = "android")))]
 fn command_output(program: &str, args: &[&str]) -> String {
     match std::process::Command::new(program).args(args).output() {
         Ok(output) if output.status.success() => {
@@ -54,7 +59,7 @@ fn command_output(program: &str, args: &[&str]) -> String {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(all(feature = "host", target_os = "macos"))]
 fn detect() -> &'static str {
     let model = command_output("/usr/sbin/sysctl", &["-n", "hw.model"]).to_lowercase();
     // Apple Silicon model identifiers do not always contain "MacBook".
@@ -68,7 +73,7 @@ fn detect() -> &'static str {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 fn detect() -> &'static str {
     let chassis = match std::fs::read_to_string("/sys/class/dmi/id/chassis_type") {
         Ok(value) => value.trim().parse::<u8>().ok().and_then(from_chassis),
@@ -114,7 +119,7 @@ fn detect() -> &'static str {
     chassis.unwrap_or("desktop")
 }
 
-#[cfg(target_os = "windows")]
+#[cfg(all(feature = "host", target_os = "windows"))]
 fn detect() -> &'static str {
     #[link(name = "kernel32")]
     extern "system" {
@@ -144,7 +149,7 @@ fn detect() -> &'static str {
         .unwrap_or("desktop")
 }
 
-#[cfg(any(target_os = "windows", test))]
+#[cfg(any(all(feature = "host", any(target_os = "windows")), test))]
 fn smbios_chassis(mut data: &[u8]) -> Option<u8> {
     while data.len() >= 4 {
         let len = data[1] as usize;
@@ -163,7 +168,7 @@ fn smbios_chassis(mut data: &[u8]) -> Option<u8> {
     None
 }
 
-#[cfg(target_os = "android")]
+#[cfg(all(feature = "host", target_os = "android"))]
 fn detect() -> &'static str {
     let characteristics = command_output("/system/bin/getprop", &["ro.build.characteristics"]);
     if characteristics
@@ -176,7 +181,7 @@ fn detect() -> &'static str {
     }
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(all(feature = "host", target_os = "ios"))]
 fn detect() -> &'static str {
     if crate::hostname().to_ascii_lowercase().starts_with("ipad") {
         "tablet"
@@ -185,13 +190,16 @@ fn detect() -> &'static str {
     }
 }
 
-#[cfg(not(any(
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "linux",
-    target_os = "android",
-    target_os = "ios"
-)))]
+#[cfg(all(
+    feature = "host",
+    not(any(
+        target_os = "windows",
+        target_os = "macos",
+        target_os = "linux",
+        target_os = "android",
+        target_os = "ios"
+    ))
+))]
 fn detect() -> &'static str {
     "desktop"
 }

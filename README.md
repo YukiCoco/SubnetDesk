@@ -93,6 +93,8 @@ Choose a package from **[GitHub Releases](https://github.com/zibo-chen/SubnetDes
 
 Release builds cover only these two targets. Linux, Android, Windows ARM64, Intel Macs, and Windows 7 are no longer published; build them from source.
 
+**Controller only.** `subnetdesk-controller-*-x86_64.exe` and `subnetdesk-controller-*-aarch64.dmg` can only connect to and control other devices; nothing can connect to them, and the code for incoming sessions is left out of the build. They install beside the full app under the name SubnetDesk Controller, with their own settings. On macOS it does not ask for Screen Recording or Accessibility.
+
 > [!NOTE]
 > A release marked **Pre-release** is still a release candidate. The [latest stable link](https://github.com/zibo-chen/SubnetDesk/releases/latest) may point to an earlier version. [Nightly](https://github.com/zibo-chen/SubnetDesk/releases/tag/nightly) contains development changes.
 
@@ -190,6 +192,8 @@ git clone --recurse-submodules https://github.com/zibo-chen/SubnetDesk.git
 cd SubnetDesk
 ./build.py --flutter --hwcodec
 ```
+
+Add `--controller-only` for the controller-only build (Windows and macOS).
 
 The build requires Rust, Flutter, and platform-specific native dependencies. The [native package workflow](.github/workflows/flutter-build.yml) is the source of truth for pinned tool versions, target architectures, and packaging steps.
 

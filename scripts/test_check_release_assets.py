@@ -24,6 +24,8 @@ class ReleaseAssetsTests(unittest.TestCase):
             "subnetdesk-2.0.0-x86_64.exe",
             "subnetdesk-2.0.0-x86_64.msi",
             "subnetdesk-2.0.0-aarch64.dmg",
+            "subnetdesk-controller-2.0.0-x86_64.exe",
+            "subnetdesk-controller-2.0.0-aarch64.dmg",
         }, required_assets("2.0.0"))
 
     def test_requires_every_platform_and_architecture(self):

@@ -113,7 +113,12 @@ pub const LOGIN_MSG_LAN_CREDENTIALS_WRONG: &str = "Username or password is incor
 const LAN_CREDENTIAL_CONFIG_PREFIX: &str = "lan-credential-";
 const LAN_CREDENTIAL_USERNAME_OPTION: &str = "lan-access-username";
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
+// Entries are keyed by the remote host's fingerprint, so the Controller build keeps its own
+// service name: remembering a login there must not replace the full app's saved one.
+#[cfg(feature = "host")]
 const LAN_CREDENTIAL_KEYRING_SERVICE: &str = "com.zibochen.SubnetDesk.LANCredentials";
+#[cfg(not(feature = "host"))]
+const LAN_CREDENTIAL_KEYRING_SERVICE: &str = "com.zibochen.SubnetDesk.Controller.LANCredentials";
 pub const LOGIN_MSG_OFFLINE: &str = "Offline";
 pub const LOGIN_SCREEN_WAYLAND: &str = "Wayland login screen is not supported";
 
@@ -228,11 +233,11 @@ pub(crate) fn clear_remembered_lan_credential_for_fingerprint(fingerprint: &str)
         PeerConfig::remove(&config_id);
     }
 }
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub const SCRAP_UBUNTU_HIGHER_REQUIRED: &str = "ubuntu-21-04-required";
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub const SCRAP_OTHER_VERSION_OR_X11_REQUIRED: &str = "wayland-requires-higher-linux-version";
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub const SCRAP_XDP_PORTAL_UNAVAILABLE: &str = "xdp-portal-unavailable";
 pub const SCRAP_X11_REQUIRED: &str = "x11 expected";
 

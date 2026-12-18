@@ -1607,10 +1607,10 @@ fn send_clipboard_msg_impl(msg: Message, _is_file: bool, except_session_id: Opti
 }
 
 // Server Side
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 pub(crate) mod host_notifications;
 
-#[cfg(not(any(target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "ios"))))]
 pub mod connection_manager {
     use std::collections::HashMap;
 

@@ -34,6 +34,10 @@ else:
     flutter_build_dir = 'build/linux/x64/release/bundle/'
 flutter_build_dir_2 = f'flutter/{flutter_build_dir}'
 skip_cargo = False
+controller_only = False
+# The Controller build installs beside the full app, so on macOS it gets its own bundle.
+CONTROLLER_APP_NAME = 'SubnetDesk Controller'
+CONTROLLER_BUNDLE_ID = 'com.zibochen.subnetdesk.controller'
 
 
 def get_deb_arch() -> str:
@@ -145,11 +149,19 @@ def make_parser():
              'dlopen-ed in-process by the root service). Off by default.'
     )
     parser.add_argument(
+        '--controller-only',
+        action='store_true',
+        help='Build SubnetDesk Controller: it connects to and controls other devices, and the code '
+             'that lets other devices connect to this one is left out at compile time (cargo '
+             'feature `host` off, Flutter SUBNETDESK_HOST=false). Flutter on Windows and macOS only.'
+    )
+    parser.add_argument(
         '--print-features',
         action='store_true',
         help='Print the cargo feature list these flags select, and exit without building. For a '
              'caller that runs its own cargo line and then packages with --skip-cargo: it can ask '
-             'for the list rather than repeat it, so the two cannot drift.'
+             'for the list rather than repeat it, so the two cannot drift. With --controller-only '
+             'the list names every feature the build needs; pass it with --no-default-features.'
     )
     parser.add_argument(
         '--skip-cargo',
@@ -313,6 +325,16 @@ def linux_packaging_branch():
 
 def get_features(args):
     features = ['inline'] if not args.flutter else []
+    if args.controller_only:
+        # `host` is a default feature, so this build turns the defaults off (see
+        # cargo_feature_args) and names the default it still wants here.
+        if not args.flutter:
+            raise Exception('--controller-only needs --flutter; the legacy Sciter UI has no controller build')
+        if args.drm:
+            raise Exception('--drm is a capture backend for incoming sessions; --controller-only has none')
+        if osx and args.screencapturekit:
+            raise Exception('--screencapturekit captures this Mac for incoming sessions; --controller-only has none')
+        features.append('use_dasp')
     if args.hwcodec:
         features.append('hwcodec')
     if args.vram:
@@ -352,6 +374,18 @@ def get_features(args):
             features.append('screencapturekit')
     print("features:", features)
     return features
+
+
+def cargo_feature_args(features):
+    if controller_only:
+        return f'--no-default-features --features {features}'
+    return f'--features {features}'
+
+
+def flutter_build_args():
+    if controller_only:
+        return ' --dart-define=SUBNETDESK_HOST=false'
+    return ''
 
 
 def assert_staged_deb_architecture(stage, architecture):
@@ -928,11 +962,34 @@ def build_deb_from_folder(version, binary_folder, want_drm=False):
     os.chdir("..")
 
 
+@contextlib.contextmanager
+def runner_app_identity(name, bundle_id):
+    """Give the macOS Runner target another app name and bundle id for one build.
+
+    The Controller installs beside the full app, and macOS keeps privacy permissions per bundle
+    id. AppInfo.xcconfig configures the Runner target alone; passing PRODUCT_NAME to xcodebuild
+    instead would rename every target, CocoaPods resource bundles included, and collide. The
+    Swift module keeps its name, which MainMenu.xib refers to. Runs from flutter/.
+    """
+    path = Path('macos/Runner/Configs/AppInfo.xcconfig')
+    original = path.read_text()
+    text = original
+    for key, value in (('PRODUCT_NAME', name), ('PRODUCT_BUNDLE_IDENTIFIER', bundle_id)):
+        text, count = re.subn(rf'^{key} = .*$', f'{key} = {value}', text, flags=re.MULTILINE)
+        if count != 1:
+            raise Exception(f'{path} should set {key} exactly once')
+    path.write_text(text + '\nPRODUCT_MODULE_NAME = SubnetDesk\n')
+    try:
+        yield
+    finally:
+        path.write_text(original)
+
+
 def build_flutter_dmg(version, features):
     if not skip_cargo:
         # set minimum osx build target, now is 10.14, which is the same as the flutter xcode project
         system2(
-            f'MACOSX_DEPLOYMENT_TARGET=10.15 cargo build --locked --lib --features {features} --release')
+            f'MACOSX_DEPLOYMENT_TARGET=10.15 cargo build --locked --lib {cargo_feature_args(features)} --release')
     # copy dylib
     system2(
         "cp target/release/liblibrustdesk.dylib target/release/librustdesk.dylib")
@@ -941,9 +998,15 @@ def build_flutter_dmg(version, features):
     # so the universal-by-default ARCHS_STANDARD doesn't try to link a missing slice.
     # FLUTTER_XCODE_* env vars are forwarded to xcodebuild as build settings.
     mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
-    system2(
-        f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES flutter build macos --release')
-    app_path = './build/macos/Build/Products/Release/SubnetDesk.app'
+    xcode_settings = f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES'
+    app_name = 'SubnetDesk'
+    app_identity = contextlib.nullcontext()
+    if controller_only:
+        app_name = CONTROLLER_APP_NAME
+        app_identity = runner_app_identity(CONTROLLER_APP_NAME, CONTROLLER_BUNDLE_ID)
+    with app_identity:
+        system2(f'{xcode_settings} flutter build macos --release' + flutter_build_args())
+    app_path = f'./build/macos/Build/Products/Release/{app_name}.app'
     system2(
         f'codesign --force --sign - --options runtime '
         f'--entitlements macos/Runner/UnsignedRelease.entitlements "{app_path}"')
@@ -958,10 +1021,10 @@ def build_flutter_dmg(version, features):
 
 def build_flutter_arch_manjaro(version, features):
     if not skip_cargo:
-        system2(f'cargo build --locked --features {features} --lib --release')
+        system2(f'cargo build --locked {cargo_feature_args(features)} --lib --release')
     ffi_bindgen_function_refactor()
     os.chdir('flutter')
-    system2('flutter build linux --release')
+    system2('flutter build linux --release' + flutter_build_args())
     system2(f'strip {flutter_build_dir}/lib/librustdesk.so')
     os.chdir('../res')
     system2('HBB=`pwd`/.. FLUTTER=1 makepkg -f')
@@ -969,19 +1032,27 @@ def build_flutter_arch_manjaro(version, features):
 
 def build_flutter_windows(version, features, skip_portable_pack):
     if not skip_cargo:
-        system2(f'cargo build --locked --features {features} --lib --release')
+        system2(f'cargo build --locked {cargo_feature_args(features)} --lib --release')
         if not os.path.exists("target/release/librustdesk.dll"):
             print("cargo build failed, please check rust source code.")
             exit(-1)
     os.chdir('flutter')
-    system2('flutter build windows --release')
+    system2('flutter build windows --release' + flutter_build_args())
     os.chdir('..')
-    shutil.copy2('target/release/deps/dylib_virtual_display.dll',
-                 flutter_build_dir_2)
+    if not controller_only:
+        # Virtual displays serve incoming sessions only.
+        shutil.copy2('target/release/deps/dylib_virtual_display.dll',
+                     flutter_build_dir_2)
     if skip_portable_pack:
         return
+    package_name = 'subnetdesk'
+    if controller_only:
+        package_name = 'subnetdesk-controller'
+        # The self-extractor unpacks into app/ beside itself; this puts the Controller's app/ and
+        # userdata/ in a folder of their own, so both packages can sit in one Downloads folder.
+        os.environ['SUBNETDESK_PORTABLE_HOME'] = CONTROLLER_APP_NAME
     # Publish a directory package with a stable entry point and an isolated profile.
-    portable_output = Path('target/portable') / f'subnetdesk-{version}-{win_arch}-portable'
+    portable_output = Path('target/portable') / f'{package_name}-{version}-{win_arch}-portable'
     if portable_output.exists():
         if any((portable_output / 'userdata').rglob('*')):
             raise RuntimeError('Portable build output contains user data; choose a clean output directory')
@@ -1004,13 +1075,13 @@ def build_flutter_windows(version, features, skip_portable_pack):
                   './rustdesk_portable.exe')
     print(
         f'output location: {os.path.abspath(os.curdir)}/rustdesk_portable.exe')
-    os.rename('./rustdesk_portable.exe', f'./subnetdesk-{version}-portable.exe')
+    os.rename('./rustdesk_portable.exe', f'./{package_name}-{version}-portable.exe')
     print(
-        f'output location: {os.path.abspath(os.curdir)}/subnetdesk-{version}-portable.exe')
+        f'output location: {os.path.abspath(os.curdir)}/{package_name}-{version}-portable.exe')
 
 
 def main():
-    global skip_cargo
+    global skip_cargo, controller_only
     parser = make_parser()
     args = parser.parse_args()
 
@@ -1026,6 +1097,10 @@ def main():
             feats = ','.join(get_features(args))
         print(feats)
         return
+
+    controller_only = args.controller_only
+    if controller_only and not (windows or osx):
+        raise Exception('--controller-only packages for Windows and macOS only for now')
 
     if os.path.exists(exe_path):
         os.unlink(exe_path)
@@ -1046,12 +1121,12 @@ def main():
         return
     res_dir = 'resources'
     external_resources(flutter, args, res_dir)
-    if windows:
+    if windows and not controller_only:
         # build virtual display dynamic library
         os.chdir('libs/virtual_display/dylib')
         system2('cargo build --locked --release')
         os.chdir('../../..')
-
+    if windows:
         if flutter:
             build_flutter_windows(version, features, args.skip_portable_pack)
             return

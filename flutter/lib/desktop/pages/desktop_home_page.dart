@@ -2044,14 +2044,16 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       return _buildBlock(
         child: LanWorkspacePage(
           onSettings: () => DesktopSettingPage.switch2page(DesktopSettingPage.tabKeys.first),
-          localPane: bind.isOutgoingOnly() ? null : LanServerInfoPanel(
-            workspace: true,
-            setupIssues: _setupReadinessIssues,
-            setupRequirements: _localSetupRequirements,
-            onAdvanced: () => Navigator.of(context).push(MaterialPageRoute<void>(
-              builder: (_) => const LocalHostPreferencesPage(),
-            )),
-          ),
+          localPane: kHostEnabled && !bind.isOutgoingOnly()
+              ? LanServerInfoPanel(
+                  workspace: true,
+                  setupIssues: _setupReadinessIssues,
+                  setupRequirements: _localSetupRequirements,
+                  onAdvanced: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const LocalHostPreferencesPage(),
+                  )),
+                )
+              : _buildControllerPermissionPane(),
         ),
       );
     }
@@ -2064,6 +2066,15 @@ class _DesktopHomePageState extends State<DesktopHomePage>
           if (!isIncomingOnly) Expanded(child: buildRightPane(context)),
         ],
       ),
+    );
+  }
+
+  /// A controller only needs Input Monitoring on macOS, to capture the keyboard.
+  Widget? _buildControllerPermissionPane() {
+    if (!isMacOS || bind.mainIsCanInputMonitoring(prompt: false)) return null;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
+      child: buildHelpCards(),
     );
   }
 
@@ -2326,7 +2337,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         Align(alignment: Alignment.center, child: loadPowered(context)),
       Align(alignment: Alignment.center, child: loadLogo()),
       buildTip(context),
-      if (!isOutgoingOnly) const LanServerInfoPanel(compact: true),
+      if (kHostEnabled && !isOutgoingOnly) const LanServerInfoPanel(compact: true),
       FutureBuilder<Widget>(
         future: Future.value(buildHelpCards()),
         builder: (_, data) {

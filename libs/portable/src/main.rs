@@ -22,6 +22,18 @@ const APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";
 #[cfg(windows)]
 const SET_FOREGROUND_WINDOW_ENV_KEY: &str = "SET_FOREGROUND_WINDOW";
 
+/// Folder beside the launcher that holds this package's `app/` and `userdata/`, set at compile
+/// time. The Controller build sets it so its self-extractor can sit in the same folder as the full
+/// one (Downloads, say) without unpacking over it or sharing its profile.
+const PORTABLE_HOME: Option<&str> = option_env!("SUBNETDESK_PORTABLE_HOME");
+
+fn portable_root(launcher_dir: &Path, home: Option<&str>) -> PathBuf {
+    match home.filter(|home| !home.is_empty()) {
+        Some(home) => launcher_dir.join(home),
+        None => launcher_dir.to_path_buf(),
+    }
+}
+
 fn default_unpack_dir(data_local_dir: &Path) -> PathBuf {
     data_local_dir.join(APP_PREFIX)
 }
@@ -80,7 +92,7 @@ fn setup(
         dir
     } else {
         match std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) {
-            Some(root) => default_unpack_dir(&root),
+            Some(root) => default_unpack_dir(&portable_root(&root, PORTABLE_HOME)),
             None => { eprintln!("Cannot locate the portable application directory"); return None; },
         }
     };
@@ -167,7 +179,8 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
     // run executable
     let mut cmd = Command::new(&path);
     cmd.args(args);
-    if let Some(root) = exe.parent() {
+    if let Some(root) = exe.parent().map(|dir| portable_root(dir, PORTABLE_HOME)) {
+        let root = root.as_path();
         if let Some(previous) = std::env::var_os("SUBNETDESK_PORTABLE_ROOT") {
             let previous = Path::new(&previous);
             let same_root = previous == root
@@ -230,7 +243,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::default_unpack_dir;
+    use super::{default_unpack_dir, portable_root};
     use std::path::Path;
 
     #[test]
@@ -238,6 +251,17 @@ mod tests {
         assert_eq!(
             default_unpack_dir(Path::new(r"D:\SubnetDesk")),
             Path::new(r"D:\SubnetDesk").join("app")
+        );
+    }
+
+    #[test]
+    fn a_named_portable_home_keeps_packages_in_one_folder_apart() {
+        let downloads = Path::new("downloads");
+        assert_eq!(portable_root(downloads, None), downloads);
+        assert_eq!(portable_root(downloads, Some("")), downloads);
+        assert_eq!(
+            default_unpack_dir(&portable_root(downloads, Some("SubnetDesk Controller"))),
+            downloads.join("SubnetDesk Controller").join("app")
         );
     }
 

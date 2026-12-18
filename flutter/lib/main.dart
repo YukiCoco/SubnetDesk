@@ -102,7 +102,7 @@ Future<void> main(List<String> args) async {
       default:
         break;
     }
-  } else if (args.isNotEmpty && args.first == '--cm') {
+  } else if (kHostEnabled && args.isNotEmpty && args.first == '--cm') {
     debugPrint("--cm started");
     desktopType = DesktopType.cm;
     await windowManager.ensureInitialized();
@@ -160,7 +160,7 @@ void runMainApp(bool startService) async {
   // trigger connection status updater
   await bind.mainCheckConnectStatus();
   if (startService) {
-    gFFI.serverModel.startService();
+    if (kHostEnabled) gFFI.serverModel.startService();
     bind.pluginSyncUi(syncTo: kAppTypeMain);
     bind.pluginListReload();
   }

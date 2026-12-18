@@ -32,12 +32,13 @@ mod lan_mdns;
 mod lan_protocol;
 mod lan_proxy;
 mod lan_ui;
+#[cfg(feature = "host")]
 mod host_permissions;
 mod lan_server;
 #[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub mod ui;
 mod version;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 mod web_gateway;
 pub use version::*;
 #[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
@@ -56,6 +57,7 @@ mod desktop_runtime;
 #[cfg(all(target_os = "linux", feature = "drm", feature = "flutter"))]
 static WAYLAND_GREETER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+#[cfg(feature = "host")]
 pub(crate) fn is_wayland_greeter() -> bool {
     #[cfg(all(target_os = "linux", feature = "drm", feature = "flutter"))]
     return WAYLAND_GREETER.load(std::sync::atomic::Ordering::Acquire);
@@ -78,9 +80,10 @@ mod port_forward;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod plugin;
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 mod whiteboard;
 
+#[cfg(feature = "host")]
 mod ui_cm_interface;
 mod ui_interface;
 mod ui_session_interface;
@@ -91,9 +94,22 @@ mod hbbs_http;
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub mod clipboard_file;
 
+#[cfg(feature = "host")]
 pub mod privacy_mode;
+/// The controller only names a privacy mode in its requests; the implementations are host-only.
+#[cfg(not(feature = "host"))]
+pub mod privacy_mode {
+    pub const PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY: &str = "privacy_mode_impl_virtual_display";
+    /// Uninstall scripts still stop a broker left behind by a full installation.
+    #[cfg(windows)]
+    pub mod win_topmost_window {
+        pub const ORIGIN_PROCESS_EXE: &'static str = "C:\\Windows\\System32\\RuntimeBroker.exe";
+        pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = "RuntimeBroker_rustdesk.exe";
+        pub const INJECTED_PROCESS_EXE: &'static str = WIN_TOPMOST_INJECTED_PROCESS_EXE;
+    }
+}
 
-#[cfg(windows)]
+#[cfg(all(feature = "host", windows))]
 pub mod virtual_display_manager;
-#[cfg(any(windows, test))]
+#[cfg(any(all(feature = "host", windows), test))]
 mod virtual_display_dpi;

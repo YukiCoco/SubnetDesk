@@ -6,7 +6,9 @@ use hbb_common::{
     tokio::sync::mpsc::UnboundedSender,
     ResultType,
 };
-use mdns_sd::{DaemonEvent, ServiceDaemon, ServiceEvent, ServiceInfo};
+#[cfg(feature = "host")]
+use mdns_sd::{DaemonEvent, ServiceInfo};
+use mdns_sd::{ServiceDaemon, ServiceEvent};
 use std::{
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
@@ -17,6 +19,7 @@ use std::{
 const SERVICE_TYPE: &str = "_subnetdesk._tcp.local.";
 const BROWSE_DURATION: Duration = Duration::from_secs(3);
 
+#[cfg(feature = "host")]
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Announcement {
     display_name: String,
@@ -27,6 +30,7 @@ struct Announcement {
     addresses: Vec<IpAddr>,
 }
 
+#[cfg(feature = "host")]
 impl Announcement {
     fn current() -> Option<Self> {
         if Config::get_option("lan-discovery-enabled") == "N"
@@ -77,6 +81,7 @@ impl Announcement {
     }
 }
 
+#[cfg(feature = "host")]
 pub(super) fn start_publisher() -> ResultType<()> {
     let daemon = ServiceDaemon::new().map_err(|err| anyhow!("Failed to start mDNS: {err}"))?;
     let monitor = daemon.monitor().ok();
@@ -103,6 +108,7 @@ pub(super) fn start_publisher() -> ResultType<()> {
     }
 }
 
+#[cfg(feature = "host")]
 fn update_announcement(
     daemon: &ServiceDaemon,
     current: &mut Option<(Announcement, String)>,
@@ -192,6 +198,7 @@ pub(super) fn spawn_browse(tx: UnboundedSender<DiscoveryPeer>) -> ResultType<()>
     Ok(())
 }
 
+#[cfg(feature = "host")]
 fn announcement_properties(
     display_name: &str,
     platform: &str,
@@ -351,6 +358,7 @@ fn normalize_platform(value: &str) -> String {
     .to_owned()
 }
 
+#[cfg(feature = "host")]
 fn safe_display_name(value: &str) -> String {
     let value = value.trim();
     let filtered = value
@@ -374,6 +382,7 @@ fn valid_remote_label(value: &str) -> Option<String> {
     }
 }
 
+#[cfg(feature = "host")]
 fn dns_host_label(display_name: &str, fingerprint: &str) -> String {
     let mut base = String::with_capacity(display_name.len());
     let mut last_was_hyphen = false;
@@ -404,7 +413,8 @@ fn dns_host_label(display_name: &str, fingerprint: &str) -> String {
     format!("{base}-{suffix}")
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
     use hbb_common::{config::DiscoveryPeer, lan::PROTOCOL_VERSION};

@@ -1056,7 +1056,7 @@ pub fn main_show_option(_key: String) -> SyncReturn<bool> {
     if _key.eq(base::config::keys::OPTION_ALLOW_LINUX_HEADLESS) {
         return SyncReturn(true);
     }
-    #[cfg(windows)]
+    #[cfg(all(feature = "host", windows))]
     if _key == base::config::keys::OPTION_ALLOW_INSTALL_VIRTUAL_DISPLAY_DRIVER {
         return SyncReturn(crate::virtual_display_manager::is_virtual_display_supported());
     }
@@ -1086,9 +1086,12 @@ pub fn main_set_option(key: String, mut value: String) {
             | "stop-service"
     );
     set_option(key, value);
+    #[cfg(feature = "host")]
     if restart_lan {
         crate::lan_server::LanServer::restart();
     }
+    #[cfg(not(feature = "host"))]
+    let _ = restart_lan;
 }
 
 pub fn main_get_options() -> String {
@@ -1270,7 +1273,9 @@ pub fn main_get_connect_status() -> String {
         let status = get_connect_status();
         (status.status_num, status.video_conn_count)
     };
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(all(not(feature = "host"), any(target_os = "android", target_os = "ios")))]
+    let (status_num, video_conn_count) = (-1, 0usize);
+    #[cfg(all(feature = "host", any(target_os = "android", target_os = "ios")))]
     let (status_num, video_conn_count) = (
         if crate::lan_server::LanServer::is_running() {
             1
@@ -1405,11 +1410,11 @@ pub fn main_set_local_option(key: String, value: String) {
 
 // The host process owns the current Wayland session and its saved selection.
 pub fn main_handle_wayland_screencast_restore_token(_key: String, _value: String) -> String {
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(all(feature = "host", target_os = "linux")))]
     {
         return "".to_owned();
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(all(feature = "host", target_os = "linux"))]
     if _value == "get" {
         match crate::ipc::get_wayland_screencast_restore_token(_key) {
             Ok(v) => v,
@@ -1698,6 +1703,15 @@ pub fn main_is_option_fixed(key: String) -> SyncReturn<bool> {
     SyncReturn(is_option_fixed(&key))
 }
 
+/// The local monitors, for placing windows. The host may also plug a virtual display here.
+#[cfg(not(target_os = "ios"))]
+fn local_displays() -> ResultType<Vec<scrap::Display>> {
+    #[cfg(feature = "host")]
+    return crate::display_service::try_get_displays();
+    #[cfg(not(feature = "host"))]
+    Ok(scrap::Display::all()?)
+}
+
 pub fn main_get_main_display() -> SyncReturn<String> {
     #[cfg(target_os = "ios")]
     let display_info = "".to_owned();
@@ -1711,7 +1725,7 @@ pub fn main_get_main_display() -> SyncReturn<String> {
         let is_linux_wayland = !is_x11();
 
         if !is_linux_wayland {
-            if let Ok(displays) = crate::display_service::try_get_displays() {
+            if let Ok(displays) = local_displays() {
                 // to-do: Need to detect current display index.
                 if let Some(display) = displays.iter().next() {
                     display_info = serde_json::to_string(&HashMap::from([
@@ -1749,7 +1763,7 @@ pub fn main_get_displays() -> SyncReturn<String> {
     #[cfg(not(target_os = "ios"))]
     let mut display_info = "".to_owned();
     #[cfg(not(target_os = "ios"))]
-    if let Ok(displays) = crate::display_service::try_get_displays() {
+    if let Ok(displays) = local_displays() {
         let displays = displays
             .iter()
             .map(|d| {
@@ -1802,11 +1816,17 @@ pub fn session_close_voice_call(session_id: SessionID) {
 }
 
 pub fn cm_handle_incoming_voice_call(id: i32, accept: bool) {
+    #[cfg(feature = "host")]
     crate::ui_cm_interface::handle_incoming_voice_call(id, accept);
+    #[cfg(not(feature = "host"))]
+    let _ = (id, accept);
 }
 
 pub fn cm_close_voice_call(id: i32) {
+    #[cfg(feature = "host")]
     crate::ui_cm_interface::close_voice_call(id);
+    #[cfg(not(feature = "host"))]
+    let _ = id;
 }
 
 pub fn set_voice_call_input_device(_is_cm: bool, _device: String) {
@@ -1861,26 +1881,29 @@ pub fn main_restore_lan_device_address(token: String) -> String {
 }
 
 pub fn main_get_lan_server_info() -> String {
-    crate::lan_ui::lan_server_info()
+    #[cfg(feature = "host")]
+    return crate::lan_ui::lan_server_info();
+    #[cfg(not(feature = "host"))]
+    "{}".to_owned()
 }
 
 pub fn main_get_desktop_file_drop_targets() -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
     {
         let targets = crate::server::desktop_file_drop_targets();
         return serde_json::Value::Array(targets).to_string();
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(not(all(feature = "host", not(any(target_os = "android", target_os = "ios")))))]
     "[]".to_owned()
 }
 
 pub fn main_offer_desktop_files(conn_id: i32, paths: Vec<String>) -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
     return crate::desktop_file_drop::offer(conn_id, paths)
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    #[cfg(not(all(feature = "host", not(any(target_os = "android", target_os = "ios")))))]
     {
         let _ = (conn_id, paths);
         "Desktop drag and drop is unavailable".to_owned()
@@ -1888,14 +1911,20 @@ pub fn main_offer_desktop_files(conn_id: i32, paths: Vec<String>) -> String {
 }
 
 pub fn main_request_host_permissions() -> String {
-    crate::host_permissions::request()
+    #[cfg(feature = "host")]
+    return crate::host_permissions::request()
         .err()
         .map(|err| err.to_string())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    #[cfg(not(feature = "host"))]
+    String::new()
 }
 
 pub fn main_get_lan_server_info_sync() -> SyncReturn<String> {
-    SyncReturn(crate::lan_ui::lan_server_info())
+    #[cfg(feature = "host")]
+    return SyncReturn(crate::lan_ui::lan_server_info());
+    #[cfg(not(feature = "host"))]
+    SyncReturn("{}".to_owned())
 }
 
 pub fn main_apply_lan_settings(
@@ -1911,6 +1940,25 @@ pub fn main_apply_lan_settings(
     web_private_key_path: String,
     web_options: String,
 ) -> String {
+    #[cfg(not(feature = "host"))]
+    {
+        use zeroize::Zeroize;
+        password.zeroize();
+        let _ = (
+            username,
+            listen_addresses,
+            listen_port,
+            allowed_networks,
+            discovery_enabled,
+            web_access_enabled,
+            web_listen_port,
+            web_certificate_path,
+            web_private_key_path,
+            web_options,
+        );
+        return "Incoming connections are not part of this build".to_owned();
+    }
+    #[cfg(feature = "host")]
     let web_options = match serde_json::from_str(&web_options) {
         Ok(options) => options,
         Err(err) => {
@@ -1919,6 +1967,7 @@ pub fn main_apply_lan_settings(
             return format!("Invalid Web options: {err}");
         }
     };
+    #[cfg(feature = "host")]
     crate::lan_ui::apply_lan_settings(
         username,
         password,
@@ -1935,19 +1984,27 @@ pub fn main_apply_lan_settings(
 }
 
 pub fn cm_get_clients_state() -> String {
-    crate::ui_cm_interface::get_clients_state()
+    #[cfg(feature = "host")]
+    return crate::ui_cm_interface::get_clients_state();
+    #[cfg(not(feature = "host"))]
+    "[]".to_owned()
 }
 
 pub fn cm_check_clients_length(length: usize) -> Option<String> {
+    #[cfg(feature = "host")]
     if length != crate::ui_cm_interface::get_clients_length() {
-        Some(crate::ui_cm_interface::get_clients_state())
-    } else {
-        None
+        return Some(crate::ui_cm_interface::get_clients_state());
     }
+    #[cfg(not(feature = "host"))]
+    let _ = length;
+    None
 }
 
 pub fn cm_get_clients_length() -> usize {
-    crate::ui_cm_interface::get_clients_length()
+    #[cfg(feature = "host")]
+    return crate::ui_cm_interface::get_clients_length();
+    #[cfg(not(feature = "host"))]
+    0
 }
 
 pub fn main_init(app_dir: String, custom_client_config: String) {
@@ -2219,7 +2276,7 @@ pub fn main_get_data_dir_ios(app_dir: String) -> SyncReturn<String> {
 }
 
 pub fn main_stop_service() {
-    #[cfg(target_os = "android")]
+    #[cfg(all(feature = "host", target_os = "android"))]
     {
         config::Config::set_option("stop-service".into(), "Y".into());
         crate::lan_server::LanServer::restart();
@@ -2227,7 +2284,7 @@ pub fn main_stop_service() {
 }
 
 pub fn main_start_service() {
-    #[cfg(target_os = "android")]
+    #[cfg(all(feature = "host", target_os = "android"))]
     {
         config::Config::set_option("stop-service".into(), "".into());
         crate::lan_server::LanServer::restart();
@@ -2273,48 +2330,63 @@ pub fn main_create_shortcut(_id: String) {
 }
 
 pub fn cm_send_chat(conn_id: i32, msg: String) {
-    #[cfg(not(any(target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "ios"))))]
     crate::ui_cm_interface::send_chat(conn_id, msg);
+    #[cfg(not(feature = "host"))]
+    let _ = (conn_id, msg);
 }
 
 pub fn cm_close_connection(conn_id: i32) {
-    #[cfg(not(any(target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "ios"))))]
     crate::ui_cm_interface::close(conn_id);
+    #[cfg(not(feature = "host"))]
+    let _ = conn_id;
 }
 
 /// The CM window closed. On Linux that is ambiguous - a logout closes it the same way a person
 /// does - so it ends the session without the no-retry reason; elsewhere it is a plain close.
 pub fn cm_close_connection_window(conn_id: i32) {
-    #[cfg(target_os = "linux")]
+    #[cfg(all(feature = "host", target_os = "linux"))]
     crate::ui_cm_interface::close_window(conn_id);
-    #[cfg(all(not(target_os = "linux"), not(target_os = "ios")))]
+    #[cfg(all(feature = "host", not(target_os = "linux"), not(target_os = "ios")))]
     crate::ui_cm_interface::close(conn_id);
+    #[cfg(not(feature = "host"))]
+    let _ = conn_id;
 }
 
 pub fn cm_remove_disconnected_connection(conn_id: i32) {
-    #[cfg(not(any(target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "ios"))))]
     crate::ui_cm_interface::remove(conn_id);
+    #[cfg(not(feature = "host"))]
+    let _ = conn_id;
 }
 
 pub fn cm_check_click_time(conn_id: i32) {
-    #[cfg(not(any(target_os = "ios")))]
-    crate::ui_cm_interface::check_click_time(conn_id)
+    #[cfg(all(feature = "host", not(any(target_os = "ios"))))]
+    crate::ui_cm_interface::check_click_time(conn_id);
+    #[cfg(not(feature = "host"))]
+    let _ = conn_id;
 }
 
 pub fn cm_get_click_time() -> f64 {
-    #[cfg(not(any(target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "ios"))))]
     return crate::ui_cm_interface::get_click_time() as _;
-    #[cfg(any(target_os = "ios"))]
+    #[cfg(not(all(feature = "host", not(any(target_os = "ios")))))]
     return 0 as _;
 }
 
 pub fn cm_can_elevate() -> SyncReturn<bool> {
-    SyncReturn(crate::ui_cm_interface::can_elevate())
+    #[cfg(feature = "host")]
+    return SyncReturn(crate::ui_cm_interface::can_elevate());
+    #[cfg(not(feature = "host"))]
+    SyncReturn(false)
 }
 
 pub fn cm_elevate_portable(conn_id: i32) {
-    #[cfg(not(any(target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "ios"))))]
     crate::ui_cm_interface::elevate_portable(conn_id);
+    #[cfg(not(feature = "host"))]
+    let _ = conn_id;
 }
 
 pub fn cm_switch_back(conn_id: i32) {
@@ -2404,12 +2476,26 @@ pub fn main_is_installed_daemon(prompt: bool) -> SyncReturn<bool> {
     SyncReturn(true)
 }
 
+// Accessibility and screen recording are what the controlled side needs, so the
+// controller never asks for them.
 pub fn main_is_process_trusted(prompt: bool) -> SyncReturn<bool> {
-    SyncReturn(is_process_trusted(prompt))
+    #[cfg(feature = "host")]
+    return SyncReturn(is_process_trusted(prompt));
+    #[cfg(not(feature = "host"))]
+    {
+        let _ = prompt;
+        SyncReturn(true)
+    }
 }
 
 pub fn main_is_can_screen_recording(prompt: bool) -> SyncReturn<bool> {
-    SyncReturn(is_can_screen_recording(prompt))
+    #[cfg(feature = "host")]
+    return SyncReturn(is_can_screen_recording(prompt));
+    #[cfg(not(feature = "host"))]
+    {
+        let _ = prompt;
+        SyncReturn(true)
+    }
 }
 
 pub fn main_is_can_input_monitoring(prompt: bool) -> SyncReturn<bool> {
@@ -2503,7 +2589,7 @@ pub fn main_has_gpu_texture_render() -> SyncReturn<bool> {
 }
 
 pub fn cm_init() {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
     crate::flutter::connection_manager::cm_init();
 }
 
@@ -2533,11 +2619,11 @@ pub fn main_support_remove_wallpaper() -> bool {
 }
 
 pub fn is_incoming_only() -> SyncReturn<bool> {
-    SyncReturn(config::is_incoming_only())
+    SyncReturn(cfg!(feature = "host") && config::is_incoming_only())
 }
 
 pub fn is_outgoing_only() -> SyncReturn<bool> {
-    SyncReturn(config::is_outgoing_only())
+    SyncReturn(!cfg!(feature = "host") || config::is_outgoing_only())
 }
 
 pub fn is_custom_client() -> SyncReturn<bool> {
@@ -2752,14 +2838,20 @@ pub fn is_selinux_enforcing() -> SyncReturn<bool> {
 }
 
 pub fn main_default_privacy_mode_impl() -> SyncReturn<String> {
-    SyncReturn(crate::privacy_mode::DEFAULT_PRIVACY_MODE_IMPL.to_owned())
+    #[cfg(feature = "host")]
+    return SyncReturn(crate::privacy_mode::DEFAULT_PRIVACY_MODE_IMPL.to_owned());
+    #[cfg(not(feature = "host"))]
+    SyncReturn(String::new())
 }
 
 pub fn main_supported_privacy_mode_impls() -> SyncReturn<String> {
-    SyncReturn(
+    #[cfg(feature = "host")]
+    return SyncReturn(
         serde_json::to_string(&crate::privacy_mode::get_supported_privacy_mode_impl())
             .unwrap_or_default(),
-    )
+    );
+    #[cfg(not(feature = "host"))]
+    SyncReturn("[]".to_owned())
 }
 
 pub fn main_supported_input_source() -> SyncReturn<String> {
@@ -2910,8 +3002,10 @@ pub mod server_side {
         JNIEnv,
     };
 
+    #[cfg(feature = "host")]
     use crate::start_server;
 
+    #[cfg(feature = "host")]
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_startServer(
         env: JNIEnv,
@@ -2933,6 +3027,7 @@ pub mod server_side {
         std::thread::spawn(move || start_server(true));
     }
 
+    #[cfg(feature = "host")]
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_startService(_env: JNIEnv, _class: JClass) {
         log::debug!("startService from jvm");
@@ -2973,6 +3068,7 @@ pub mod server_side {
         return env.new_string(res).unwrap_or(input).into_raw();
     }
 
+    #[cfg(feature = "host")]
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_refreshScreen(_env: JNIEnv, _class: JClass) {
         crate::server::video_service::refresh()
@@ -3010,6 +3106,7 @@ pub mod server_side {
         return env.new_string(res).unwrap_or_default().into_raw();
     }
 
+    #[cfg(feature = "host")]
     #[no_mangle]
     pub unsafe extern "system" fn Java_ffi_FFI_isServiceClipboardEnabled(
         env: JNIEnv,

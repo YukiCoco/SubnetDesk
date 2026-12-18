@@ -18,7 +18,11 @@ use_samplerate = ["samplerate"]
 use_rubato = ["rubato"]
 use_dasp = ["dasp"]
 flutter = ["flutter_rust_bridge"]
-default = ["use_dasp"]
+default = ["use_dasp", "host"]
+# The controlled side: screen capture, input injection, the LAN listener, the connection
+# manager and every OS integration they need. Building with `--no-default-features` and
+# without `host` produces the controller-only app, which can only connect out.
+host = []
 hwcodec = ["scrap/hwcodec"]
 vram = ["scrap/vram"]
 mediacodec = ["scrap/mediacodec"]

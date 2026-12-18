@@ -1,12 +1,13 @@
 //! LAN settings shared by Flutter and the native Sciter client.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 use crate::ui_interface::get_lan_server_runtime_status;
-use hbb_common::{
-    config::{self, Config, PeerConfig, RecentLanEndpoint},
-    log, ResultType,
-};
+use hbb_common::config::{self, PeerConfig, RecentLanEndpoint};
+#[cfg(feature = "host")]
+use hbb_common::{config::Config, log, ResultType};
+#[cfg(feature = "host")]
 use zeroize::Zeroize;
 
+#[cfg(feature = "host")]
 pub(crate) fn lan_server_info() -> String {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let runtime = get_lan_server_runtime_status();
@@ -15,6 +16,7 @@ pub(crate) fn lan_server_info() -> String {
     lan_server_info_with_runtime(runtime)
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn lan_server_info_with_runtime(
     runtime: crate::lan_server::LanServerRuntimeStatus,
 ) -> String {
@@ -95,10 +97,12 @@ pub(crate) fn lan_server_info_with_runtime(
     data.to_string()
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn lan_server_running_for_ui(runtime_state: &str) -> bool {
     runtime_state == crate::lan_server::RUNTIME_STATE_LISTENING
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn should_sync_lan_settings_to_background() -> bool {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if crate::desktop_runtime::is_host() { return false; }
@@ -119,6 +123,7 @@ pub(crate) fn should_sync_lan_settings_to_background() -> bool {
     }
 }
 
+#[cfg(feature = "host")]
 #[derive(serde::Deserialize)]
 pub(crate) struct LanWebOptions {
     pub listen_addresses: String,
@@ -127,6 +132,7 @@ pub(crate) struct LanWebOptions {
     pub permission_profile: String,
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn apply_lan_settings(
     username: String,
     mut password: String,
@@ -312,7 +318,8 @@ pub(crate) fn recent_lan_endpoint_to_map(
     })
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod lan_server_info_tests {
     use super::{lan_server_running_for_ui, should_sync_lan_settings_to_background};
 
