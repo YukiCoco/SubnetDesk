@@ -962,6 +962,29 @@ def build_deb_from_folder(version, binary_folder, want_drm=False):
     os.chdir("..")
 
 
+@contextlib.contextmanager
+def runner_app_identity(name, bundle_id):
+    """Give the macOS Runner target another app name and bundle id for one build.
+
+    The Controller installs beside the full app, and macOS keeps privacy permissions per bundle
+    id. AppInfo.xcconfig configures the Runner target alone; passing PRODUCT_NAME to xcodebuild
+    instead would rename every target, CocoaPods resource bundles included, and collide. The
+    Swift module keeps its name, which MainMenu.xib refers to. Runs from flutter/.
+    """
+    path = Path('macos/Runner/Configs/AppInfo.xcconfig')
+    original = path.read_text()
+    text = original
+    for key, value in (('PRODUCT_NAME', name), ('PRODUCT_BUNDLE_IDENTIFIER', bundle_id)):
+        text, count = re.subn(rf'^{key} = .*$', f'{key} = {value}', text, flags=re.MULTILINE)
+        if count != 1:
+            raise Exception(f'{path} should set {key} exactly once')
+    path.write_text(text + '\nPRODUCT_MODULE_NAME = SubnetDesk\n')
+    try:
+        yield
+    finally:
+        path.write_text(original)
+
+
 def build_flutter_dmg(version, features):
     if not skip_cargo:
         # set minimum osx build target, now is 10.14, which is the same as the flutter xcode project
@@ -977,14 +1000,12 @@ def build_flutter_dmg(version, features):
     mac_arch = 'arm64' if platform.machine().lower() in ('arm64', 'aarch64') else 'x86_64'
     xcode_settings = f'FLUTTER_XCODE_ARCHS={mac_arch} FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES'
     app_name = 'SubnetDesk'
+    app_identity = contextlib.nullcontext()
     if controller_only:
-        # Its own name and bundle id, so it installs beside the full app and macOS keeps its
-        # privacy permissions apart. The Swift module keeps its name: MainMenu.xib refers to it.
         app_name = CONTROLLER_APP_NAME
-        xcode_settings += (f' FLUTTER_XCODE_PRODUCT_NAME="{CONTROLLER_APP_NAME}"'
-                           f' FLUTTER_XCODE_PRODUCT_BUNDLE_IDENTIFIER={CONTROLLER_BUNDLE_ID}'
-                           ' FLUTTER_XCODE_PRODUCT_MODULE_NAME=SubnetDesk')
-    system2(f'{xcode_settings} flutter build macos --release' + flutter_build_args())
+        app_identity = runner_app_identity(CONTROLLER_APP_NAME, CONTROLLER_BUNDLE_ID)
+    with app_identity:
+        system2(f'{xcode_settings} flutter build macos --release' + flutter_build_args())
     app_path = f'./build/macos/Build/Products/Release/{app_name}.app'
     system2(
         f'codesign --force --sign - --options runtime '
