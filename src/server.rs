@@ -20,7 +20,10 @@ pub use conn_inner::*;
 pub use connection::*;
 #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 use hbb_common::config::Config2;
-use hbb_common::{allow_err, config::Config, log, tokio, ResultType};
+// Linux audio capture uses `allow_err!` through `use super::*`.
+#[cfg(any(feature = "host", target_os = "linux"))]
+use hbb_common::allow_err;
+use hbb_common::{config::Config, log, tokio, ResultType};
 #[cfg(feature = "host")]
 use hbb_common::{
     anyhow::Context,

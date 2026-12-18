@@ -173,6 +173,8 @@ pub fn is_screen_capture_kit_available() -> bool {
 mod cpal_impl {
     use self::service::{Reset, ServiceSwap};
     use super::*;
+    // Named here because the controller build's server module no longer imports them.
+    use hbb_common::{anyhow::Context, bail};
     use cpal::{
         traits::{DeviceTrait, HostTrait, StreamTrait},
         BufferSize, Device, Host, InputCallbackInfo, StreamConfig, SupportedStreamConfig,
