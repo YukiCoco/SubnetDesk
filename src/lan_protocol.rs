@@ -1,28 +1,30 @@
 use base::message_proto::{
-    lan_connection_refused::Reason, message, LanClientHello, LanConnectionRefused, LanServerHello,
-    Message, PublicKey,
+    lan_connection_refused::Reason, message, LanClientHello, Message, PublicKey,
 };
+#[cfg(feature = "host")]
+use base::message_proto::{LanConnectionRefused, LanServerHello};
 use bytes::Bytes;
 use hbb_common::{
     anyhow::{anyhow, bail},
-    config::{Config, CONNECT_TIMEOUT, READ_TIMEOUT},
+    config::{CONNECT_TIMEOUT, READ_TIMEOUT},
     lan::{NONCE_LEN, PROTOCOL_VERSION},
     protobuf::Message as _,
     sodiumoxide::{
         crypto::{box_, sign},
         randombytes,
     },
-    tcp, timeout,
-    tokio::net::TcpStream,
-    ResultType, Stream,
+    timeout, ResultType, Stream,
 };
-use std::{
-    fmt,
-    net::{IpAddr, SocketAddr},
-};
+#[cfg(feature = "host")]
+use hbb_common::{config::Config, tcp, tokio::net::TcpStream};
+#[cfg(feature = "host")]
+use std::net::SocketAddr;
+use std::{fmt, net::IpAddr};
 
 const TRANSCRIPT_PREFIX: &[u8] = b"rustdesk-lan-handshake-v1\0";
+#[cfg(feature = "host")]
 const REFUSAL_TIMEOUT_MS: u64 = 1_000;
+#[cfg(feature = "host")]
 const MAX_REFUSED_HELLO_SIZE: usize = 256;
 
 pub struct LanPeerIdentity {
@@ -149,6 +151,7 @@ pub async fn client_handshake(stream: &mut Stream) -> ResultType<LanPeerIdentity
     })
 }
 
+#[cfg(feature = "host")]
 pub async fn server_handshake(stream: &mut Stream) -> ResultType<()> {
     let (secret_key, public_key) = Config::get_key_pair();
     if secret_key.len() != sign::SECRETKEYBYTES || public_key.len() != sign::PUBLICKEYBYTES {
@@ -161,6 +164,7 @@ pub async fn server_handshake(stream: &mut Stream) -> ResultType<()> {
     server_handshake_with_identity(stream, &sign::SecretKey(secret), &sign::PublicKey(public)).await
 }
 
+#[cfg(feature = "host")]
 async fn read_client_hello(stream: &mut Stream) -> ResultType<LanClientHello> {
     let bytes = timeout(READ_TIMEOUT, stream.next())
         .await?
@@ -178,6 +182,7 @@ async fn read_client_hello(stream: &mut Stream) -> ResultType<LanClientHello> {
     Ok(client_hello)
 }
 
+#[cfg(feature = "host")]
 pub(super) async fn refuse_source_network(
     socket: TcpStream,
     local_addr: SocketAddr,
@@ -202,6 +207,7 @@ pub(super) async fn refuse_source_network(
     .await;
 }
 
+#[cfg(feature = "host")]
 pub(super) async fn server_handshake_with_identity(
     stream: &mut Stream,
     device_secret_key: &sign::SecretKey,
@@ -247,7 +253,8 @@ pub(super) async fn server_handshake_with_identity(
     Ok(())
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
     use crate::client::{confirm_lan_device, Client, Data, Interface, LoginConfigHandler};

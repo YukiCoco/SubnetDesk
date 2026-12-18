@@ -117,7 +117,7 @@ impl Drop for SimpleCallOnReturn {
 pub fn global_init() -> bool {
     #[cfg(all(target_os = "linux", feature = "drm"))]
     crate::platform::linux::dispatch_wayland_display_probe();
-    #[cfg(target_os = "linux")]
+    #[cfg(all(feature = "host", target_os = "linux"))]
     {
         if !crate::platform::linux::is_x11() {
             crate::server::wayland::init();
@@ -1579,9 +1579,17 @@ pub fn get_builtin_option(key: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The controller-only build runs under its own name, so its profile, IPC and
+/// single-instance lock stay apart from a full SubnetDesk on the same machine.
+#[cfg(not(feature = "host"))]
+pub const CONTROLLER_APP_NAME: &str = "SubnetDesk Controller";
+
 #[inline]
 pub fn is_custom_client() -> bool {
-    !matches!(get_app_name().as_str(), "RustDesk" | "SubnetDesk")
+    !matches!(
+        get_app_name().as_str(),
+        "RustDesk" | "SubnetDesk" | "SubnetDesk Controller"
+    )
 }
 
 pub fn verify_login(_raw: &str, _id: &str) -> bool {

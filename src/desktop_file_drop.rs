@@ -1,5 +1,9 @@
-use base::message_proto::{DesktopFileDrop, DesktopFileDropItem};
+use base::message_proto::DesktopFileDrop;
+#[cfg(feature = "host")]
+use base::message_proto::DesktopFileDropItem;
+#[cfg(feature = "host")]
 use hbb_common::{anyhow::Context, bail, ResultType};
+#[cfg(feature = "host")]
 use std::{collections::HashSet, path::Path};
 
 const MAX_ITEMS: usize = 64;
@@ -23,6 +27,7 @@ fn valid_items(drop: &DesktopFileDrop) -> bool {
         })
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn offer(conn_id: i32, paths: Vec<String>) -> ResultType<()> {
     if paths.len() > MAX_ITEMS {
         bail!("Select at most {MAX_ITEMS} items per drop");
@@ -77,7 +82,8 @@ pub(crate) fn event_payload(drop: DesktopFileDrop) -> Option<String> {
     serde_json::to_string(&items).ok()
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
 

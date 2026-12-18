@@ -1,37 +1,54 @@
+//! Local services and, with the `host` feature, the controlled side.
+//!
+//! Without `host` only the service framework and `audio_service` remain: the
+//! controller uses them to capture its own microphone for voice calls through
+//! [`CLIENT_SERVER`]. Everything that serves a remote controller is host-only.
+#[cfg(feature = "host")]
+use std::net::SocketAddr;
+#[cfg(feature = "host")]
+use std::sync::Weak;
+#[cfg(feature = "host")]
+use std::time::Duration;
 use std::{
     collections::HashMap,
-    net::SocketAddr,
-    sync::{Arc, Mutex, RwLock, Weak},
-    time::Duration,
+    sync::{Arc, Mutex, RwLock},
 };
 
+use base::message_proto::*;
+pub use conn_inner::*;
+#[cfg(feature = "host")]
 pub use connection::*;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 use hbb_common::config::Config2;
+use hbb_common::{allow_err, config::Config, log, tokio, ResultType};
+#[cfg(feature = "host")]
 use hbb_common::{
-    allow_err,
     anyhow::Context,
     bail,
     bytes::Bytes,
-    config::Config,
-    log,
     protobuf::{Enum, Message as _},
-    timeout, tokio, ResultType, Stream,
+    timeout, Stream,
 };
-use base::message_proto::*;
+#[cfg(feature = "host")]
 use scrap::camera;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 use service::ServiceTmpl;
 use service::{EmptyExtraFieldService, GenericService, Service, Subscriber};
+#[cfg(feature = "host")]
 use video_service::VideoSource;
 
+#[cfg(feature = "host")]
 use crate::ipc::Data;
 
 pub mod audio_service;
-#[cfg(target_os = "windows")]
+mod conn_inner;
+#[cfg(target_os = "linux")]
+pub mod dbus;
+#[cfg(all(feature = "host", target_os = "windows"))]
 pub mod terminal_helper;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 pub mod terminal_service;
+#[cfg(feature = "host")]
 cfg_if::cfg_if! {
 if #[cfg(not(target_os = "ios"))] {
 mod clipboard_service;
@@ -45,8 +62,6 @@ pub(crate) mod drm_capturer;
 pub mod uinput;
 #[cfg(target_os = "linux")]
 pub mod rdp_input;
-#[cfg(target_os = "linux")]
-pub mod dbus;
 #[cfg(not(target_os = "android"))]
 pub mod input_service;
 } else {
@@ -56,33 +71,39 @@ pub const NAME: &'static str = "";
 }
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
+#[cfg(all(feature = "host", any(target_os = "android", target_os = "ios")))]
 pub mod input_service {
     pub const NAME_CURSOR: &'static str = "";
     pub const NAME_POS: &'static str = "";
     pub const NAME_WINDOW_FOCUS: &'static str = "";
 }
 
+#[cfg(feature = "host")]
 mod connection;
+#[cfg(feature = "host")]
 pub mod display_service;
+#[cfg(feature = "host")]
 mod login_failure_check;
-#[cfg(windows)]
+#[cfg(all(feature = "host", windows))]
 pub mod portable_service;
 mod service;
+#[cfg(feature = "host")]
 mod video_qos;
+#[cfg(feature = "host")]
 pub mod video_service;
 
 pub type Childs = Arc<Mutex<Vec<std::process::Child>>>;
 type ConnMap = HashMap<i32, ConnInner>;
 
+#[cfg(feature = "host")]
 #[derive(Clone, Default)]
 pub struct ConnectionMeta {
     pub web_client: bool,
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(all(feature = "host", any(target_os = "macos", target_os = "linux")))]
 const CONFIG_SYNC_INTERVAL_SECS: f32 = 0.3;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(all(feature = "host", any(target_os = "macos", target_os = "linux")))]
 // 3s is enough for at least one initial sync attempt:
 // 0.3s backoff + up to 1s connect timeout + up to 1s response timeout.
 const CONFIG_SYNC_INITIAL_WAIT_SECS: u64 = 3;
@@ -106,11 +127,12 @@ pub struct Server {
     // Which connection ids were added as screen/monitor viewers (as opposed
     // to camera-only connections), so `remove_connection` can tell whether a
     // disconnecting connection should affect display power-save state at all.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(feature = "host", target_os = "linux"))]
     monitor_conn_ids: std::collections::HashSet<i32>,
 }
 
 pub type ServerPtr = Arc<RwLock<Server>>;
+#[cfg(feature = "host")]
 pub type ServerPtrWeak = Weak<RwLock<Server>>;
 
 pub fn new() -> ServerPtr {
@@ -118,11 +140,11 @@ pub fn new() -> ServerPtr {
         connections: HashMap::new(),
         services: HashMap::new(),
         id_count: hbb_common::rand::random::<i32>() % 1000 + 1000, // ensure positive
-        #[cfg(target_os = "linux")]
+        #[cfg(all(feature = "host", target_os = "linux"))]
         monitor_conn_ids: Default::default(),
     };
     server.add_service(Box::new(audio_service::new()));
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(all(feature = "host", not(target_os = "ios")))]
     {
         server.add_service(Box::new(display_service::new()));
         server.add_service(Box::new(clipboard_service::new(
@@ -133,7 +155,7 @@ pub fn new() -> ServerPtr {
             clipboard_service::FILE_NAME.to_owned(),
         )));
     }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
     {
         if !display_service::capture_cursor_embedded() {
             server.add_service(Box::new(input_service::new_cursor()));
@@ -151,6 +173,7 @@ pub fn new() -> ServerPtr {
     Arc::new(RwLock::new(server))
 }
 
+#[cfg(feature = "host")]
 pub async fn create_lan_connection(
     server: ServerPtr,
     mut stream: Stream,
@@ -181,6 +204,7 @@ pub async fn create_lan_connection(
     Ok(())
 }
 
+#[cfg(feature = "host")]
 impl Server {
     fn is_video_service_name(name: &str) -> bool {
         name.starts_with(VideoSource::Monitor.service_name_prefix())
@@ -254,19 +278,21 @@ impl Server {
         }
         self.connections.insert(conn.id(), conn);
     }
+}
 
+impl Server {
     pub fn remove_connection(&mut self, conn: &ConnInner) {
         for s in self.services.values() {
             s.on_unsubscribe(conn.id());
         }
         self.connections.remove(&conn.id());
-        #[cfg(target_os = "macos")]
+        #[cfg(all(feature = "host", target_os = "macos"))]
         self.update_enable_retina();
         // Restore the power-saving behavior once no monitor viewers remain
         // (a camera-only connection never wakes the display, so it should
         // never trigger a re-blank either), if the screen is still locked.
         // See dbus::reblank_display_if_still_locked.
-        #[cfg(target_os = "linux")]
+        #[cfg(all(feature = "host", target_os = "linux"))]
         if self.monitor_conn_ids.remove(&conn.id()) && dbus::note_monitor_disconnected() <= 0 {
             dbus::reblank_display_if_still_locked();
         }
@@ -302,7 +328,7 @@ impl Server {
             } else {
                 s.on_unsubscribe(conn.id());
             }
-            #[cfg(target_os = "macos")]
+            #[cfg(all(feature = "host", target_os = "macos"))]
             self.update_enable_retina();
         }
     }
@@ -312,7 +338,10 @@ impl Server {
         self.id_count += 1;
         self.id_count
     }
+}
 
+#[cfg(feature = "host")]
+impl Server {
     pub fn set_video_service_opt(
         &self,
         display: Option<(VideoSource, usize)>,
@@ -391,11 +420,12 @@ impl Drop for Server {
         for s in self.services.values() {
             s.join();
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(feature = "host", target_os = "linux"))]
         wayland::clear();
     }
 }
 
+#[cfg(feature = "host")]
 pub fn check_zombie() {
     std::thread::spawn(|| loop {
         let mut lock = CHILD_PROCESS.lock().unwrap();
@@ -420,6 +450,7 @@ pub fn check_zombie() {
 /// * `is_server` - Whether the current client is definitely the server.
 /// If true, the server will be started.
 /// Otherwise, client will check if there's already a server and start one if not.
+#[cfg(feature = "host")]
 #[cfg(any(target_os = "android", target_os = "ios"))]
 #[tokio::main]
 pub async fn start_server(_is_server: bool) {
@@ -434,6 +465,7 @@ pub async fn start_server(_is_server: bool) {
 /// If true, the server will be started.
 /// Otherwise, client will check if there's already a server and start one if not.
 /// * `no_server` - If `is_server` is false, whether to start a server if not found.
+#[cfg(feature = "host")]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main]
 pub async fn start_server(is_server: bool, no_server: bool) {
@@ -546,7 +578,7 @@ pub async fn start_ipc_url_server() {
                 match conn.next_timeout(1000).await {
                     Ok(Some(data)) => match data {
                         #[cfg(feature = "flutter")]
-                        Data::UrlLink(url) => {
+                        crate::ipc::Data::UrlLink(url) => {
                             let mut m = HashMap::new();
                             m.insert("name", "on_url_scheme_received");
                             m.insert("url", url.as_str());
@@ -576,6 +608,7 @@ pub async fn start_ipc_url_server() {
     }
 }
 
+#[cfg(feature = "host")]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn wait_initial_config_sync() {
     if crate::platform::is_root() {
@@ -608,6 +641,7 @@ async fn wait_initial_config_sync() {
     }
 }
 
+#[cfg(feature = "host")]
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Sender<()>>) {
     let mut cfg0 = (Config::get(), Config2::get());
@@ -708,6 +742,7 @@ async fn sync_and_watch_config_dir(sync_done_tx: Option<tokio::sync::oneshot::Se
     log::warn!("skipped config sync");
 }
 
+#[cfg(feature = "host")]
 #[tokio::main(flavor = "current_thread")]
 pub async fn stop_main_window_process() {
     // this may also kill another --server process,

@@ -47,6 +47,7 @@ pub(crate) struct ActiveUserLookupCache {
     wayland_greeter: bool,
 }
 
+#[cfg(feature = "host")]
 pub(crate) type ActiveSeatWatch =
     hbb_common::tokio::sync::watch::Receiver<Option<ActiveUserLookupCache>>;
 
@@ -298,14 +299,17 @@ fn get_active_user_id_name_from_cache() -> Option<(String, String)> {
     Some((entry.uid.clone(), entry.username.clone()))
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn watch_active_seat(uid: u32) -> Option<ActiveSeatWatch> {
     watch_active_session(uid, false)
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn watch_wayland_greeter(uid: u32) -> Option<ActiveSeatWatch> {
     watch_active_session(uid, true)
 }
 
+#[cfg(feature = "host")]
 fn watch_active_session(uid: u32, greeter_only: bool) -> Option<ActiveSeatWatch> {
     let active = ACTIVE_USER_LOOKUP_CACHE.subscribe();
     let matches = active.borrow().as_ref().is_some_and(|seat| {
@@ -714,6 +718,7 @@ pub fn get_cursor_data(hcursor: u64) -> ResultType<CursorData> {
     }
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn start_uinput_service(greeter_only: bool) {
     use crate::server::uinput::service;
     service::set_greeter_only(greeter_only);
@@ -1273,6 +1278,7 @@ pub fn start_os_service() {
     check_if_stop_service();
     stop_rustdesk_servers();
     stop_subprocess();
+    #[cfg(feature = "host")]
     start_uinput_service(false);
 
     std::thread::spawn(|| {

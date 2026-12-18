@@ -188,6 +188,7 @@ impl<T: Subscriber + From<ConnInner>> ServiceTmpl<T> {
         self.0.read().unwrap().has_subscribes()
     }
 
+    #[cfg(feature = "host")]
     pub(super) fn with_subscriber_ids<R>(
         &self,
         read: impl FnOnce(&mut dyn Iterator<Item = i32>) -> R,

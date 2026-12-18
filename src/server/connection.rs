@@ -71,7 +71,6 @@ use zeroize::Zeroize;
 
 #[cfg(windows)]
 use crate::virtual_display_manager;
-pub type Sender = mpsc::UnboundedSender<(Instant, Arc<Message>)>;
 
 #[derive(Copy, Clone)]
 struct WebPermissionSet {
@@ -188,13 +187,6 @@ pub fn plugin_block_input(peer: &str, block: bool) -> bool {
     } else {
         false
     }
-}
-
-#[derive(Clone, Default)]
-pub struct ConnInner {
-    id: i32,
-    tx: Option<Sender>,
-    tx_video: Option<Sender>,
 }
 
 struct InputMouse {
@@ -579,40 +571,6 @@ pub struct Connection {
     terminal_user_token: Option<TerminalUserToken>,
     terminal_generic_service: Option<Box<GenericService>>,
     credential_revision_at_auth: u64,
-}
-
-impl ConnInner {
-    pub fn new(id: i32, tx: Option<Sender>, tx_video: Option<Sender>) -> Self {
-        Self { id, tx, tx_video }
-    }
-}
-
-impl Subscriber for ConnInner {
-    #[inline]
-    fn id(&self) -> i32 {
-        self.id
-    }
-
-    #[inline]
-    fn send(&mut self, msg: Arc<Message>) {
-        // Send SwitchDisplay on the same channel as VideoFrame to avoid send order problems.
-        let tx_by_video = match &msg.union {
-            Some(message::Union::VideoFrame(_)) => true,
-            Some(message::Union::Misc(misc)) => match &misc.union {
-                Some(misc::Union::SwitchDisplay(_)) => true,
-                _ => false,
-            },
-            _ => false,
-        };
-        let tx = if tx_by_video {
-            self.tx_video.as_mut()
-        } else {
-            self.tx.as_mut()
-        };
-        tx.map(|tx| {
-            allow_err!(tx.send((Instant::now(), msg)));
-        });
-    }
 }
 
 const TEST_DELAY_TIMEOUT: Duration = Duration::from_secs(1);

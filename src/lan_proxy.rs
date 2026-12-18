@@ -551,7 +551,8 @@ fn parse_proxy_endpoint(value: &str) -> ResultType<Endpoint> {
     Endpoint::parse(&format!("{host}:{}", url.port().unwrap_or(1080))).map_err(|_| invalid())
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
     use hbb_common::sodiumoxide::{self, crypto::sign};

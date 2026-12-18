@@ -22,12 +22,13 @@ pub(crate) use ipc_drm::connect_drm;
 #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::plugin::ipc::Plugin;
+#[cfg(feature = "host")]
 use crate::{
     common::is_server,
     privacy_mode,
     privacy_mode::PrivacyModeState,
-    ui_interface::{get_local_option, set_local_option},
 };
+use crate::ui_interface::{get_local_option, set_local_option};
 use bytes::Bytes;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use clipboard::ClipboardFile;
@@ -61,7 +62,7 @@ use ipc_auth::{
     authorize_windows_main_ipc_connection, portable_service_listener_security_attributes,
     should_allow_everyone_create_on_windows,
 };
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub(crate) use ipc_auth::{
     ensure_peer_executable_matches_current_by_fd, is_allowed_service_peer_uid,
     log_rejected_uinput_connection, peer_uid_from_fd,
@@ -373,6 +374,7 @@ pub enum Data {
     ClipboardFileEnabled(bool),
     #[cfg(target_os = "windows")]
     ClipboardNonFile(Option<(String, Vec<ClipboardNonFile>)>),
+    #[cfg(feature = "host")]
     PrivacyModeState((i32, PrivacyModeState, String)),
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     Keyboard(DataKeyboard),
@@ -481,7 +483,7 @@ pub enum Data {
     TerminalSessionCount(usize),
     #[cfg(target_os = "windows")]
     PortForwardSessionCount(Option<usize>),
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
     Whiteboard((String, crate::whiteboard::CustomEvent)),
     /// CM -> server: the connection manager's WINDOW went away, which is not the same event
     /// as the operator disconnecting a peer. Linux only, and deliberately: there a session
@@ -717,6 +719,7 @@ pub async fn new_listener(postfix: &str) -> ResultType<Incoming> {
 }
 
 pub struct CheckIfRestart {
+    #[cfg(feature = "host")]
     listener_options: crate::lan_server::ListenerOptions,
     audio_input: String,
     voice_call_input: String,
@@ -725,6 +728,7 @@ pub struct CheckIfRestart {
 impl CheckIfRestart {
     pub fn new() -> CheckIfRestart {
         CheckIfRestart {
+            #[cfg(feature = "host")]
             listener_options: crate::lan_server::ListenerOptions::current(),
             audio_input: Config::get_option("audio-input"),
             voice_call_input: Config::get_option("voice-call-input"),
@@ -733,6 +737,7 @@ impl CheckIfRestart {
 }
 impl Drop for CheckIfRestart {
     fn drop(&mut self) {
+        #[cfg(feature = "host")]
         if self.listener_options != crate::lan_server::ListenerOptions::current() {
             crate::lan_server::LanServer::restart();
         }
@@ -759,11 +764,12 @@ async fn handle(data: Data, stream: &mut Connection) {
             );
             allow_err!(stream.send(&Data::SystemInfo(Some(info))).await);
         }
+        #[cfg(feature = "host")]
         Data::ClickTime(_) => {
             let t = crate::server::CLICK_TIME.load(Ordering::SeqCst);
             allow_err!(stream.send(&Data::ClickTime(t)).await);
         }
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
         Data::MouseMoveTime(_) => {
             let t = crate::server::MOUSE_MOVE_TIME.load(Ordering::SeqCst);
             allow_err!(stream.send(&Data::MouseMoveTime(t)).await);
@@ -772,7 +778,7 @@ async fn handle(data: Data, stream: &mut Connection) {
             if EXIT_RECV_CLOSE.load(Ordering::SeqCst) {
                 #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 crate::desktop_runtime::shutdown();
-                #[cfg(not(target_os = "android"))]
+                #[cfg(all(feature = "host", not(target_os = "android")))]
                 crate::server::input_service::fix_key_down_timeout_at_exit();
                 std::process::exit(0);
             }
@@ -781,13 +787,15 @@ async fn handle(data: Data, stream: &mut Connection) {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             crate::desktop_runtime::shutdown();
             log::info!("Receive clean background shutdown message");
-            #[cfg(not(target_os = "android"))]
+            #[cfg(all(feature = "host", not(target_os = "android")))]
             crate::server::input_service::fix_key_down_timeout_at_exit();
+            #[cfg(feature = "host")]
             if is_server() {
                 let _ = privacy_mode::turn_off_privacy(0, Some(PrivacyModeState::OffByPeer));
             }
             std::process::exit(0);
         }
+        #[cfg(feature = "host")]
         Data::OnlineStatus(_) => {
             let status = if crate::lan_server::LanServer::is_running() {
                 1
@@ -796,6 +804,7 @@ async fn handle(data: Data, stream: &mut Connection) {
             };
             allow_err!(stream.send(&Data::OnlineStatus(Some((status, true)))).await);
         }
+        #[cfg(feature = "host")]
         Data::LanServerStatus(_) => {
             let status = crate::lan_server::LanServer::runtime_status();
             allow_err!(
@@ -807,7 +816,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                     .await
             );
         }
-        #[cfg(feature = "flutter")]
+        #[cfg(all(feature = "host", feature = "flutter"))]
         Data::VideoConnCount(None) => {
             let n = crate::server::AUTHED_CONNS
                 .lock()
@@ -821,15 +830,22 @@ async fn handle(data: Data, stream: &mut Connection) {
             None => {
                 let value;
                 if name == LAN_SERVER_RUNTIME_KEY {
-                    value = match serde_json::to_string(
-                        &crate::lan_server::LanServer::runtime_status(),
-                    ) {
-                        Ok(snapshot) => Some(snapshot),
-                        Err(err) => {
-                            log::warn!("Could not serialize LAN server status: {err}");
-                            None
-                        }
-                    };
+                    #[cfg(feature = "host")]
+                    {
+                        value = match serde_json::to_string(
+                            &crate::lan_server::LanServer::runtime_status(),
+                        ) {
+                            Ok(snapshot) => Some(snapshot),
+                            Err(err) => {
+                                log::warn!("Could not serialize LAN server status: {err}");
+                                None
+                            }
+                        };
+                    }
+                    #[cfg(not(feature = "host"))]
+                    {
+                        value = None;
+                    }
                 } else if name == "fingerprint" {
                     value = Some(hbb_common::lan::device_fingerprint(
                         &Config::get_key_pair().1,
@@ -880,6 +896,7 @@ async fn handle(data: Data, stream: &mut Connection) {
             }
             Some(value) => {
                 let _chk = CheckIfRestart::new();
+                #[cfg(feature = "host")]
                 if let Some(v) = value.get("privacy-mode-impl-key") {
                     crate::privacy_mode::switch(v);
                 }
@@ -916,7 +933,7 @@ async fn handle(data: Data, stream: &mut Connection) {
         #[cfg(all(feature = "flutter", feature = "plugin_framework"))]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Data::Plugin(plugin) => crate::plugin::ipc::handle_plugin(plugin, stream).await,
-        #[cfg(windows)]
+        #[cfg(all(feature = "host", windows))]
         Data::ControlledSessionCount(_) => {
             allow_err!(
                 stream
@@ -933,7 +950,7 @@ async fn handle(data: Data, stream: &mut Connection) {
         Data::ControllingSessionCount(count) => {
             let _ = count;
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(feature = "host", target_os = "linux"))]
         Data::TerminalSessionCount(_) => {
             let count = crate::terminal_service::get_terminal_session_count(true);
             allow_err!(stream.send(&Data::TerminalSessionCount(count)).await);
@@ -960,6 +977,8 @@ async fn handle(data: Data, stream: &mut Connection) {
                 }
             }
         }
+        // The saved screen selection belongs to the host's Wayland capture.
+        #[cfg(any(feature = "host", not(target_os = "linux")))]
         Data::WaylandScreencastRestoreToken((key, value)) => {
             #[cfg(target_os = "linux")]
             let v = {
@@ -1010,7 +1029,7 @@ async fn handle(data: Data, stream: &mut Connection) {
                 );
             }
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(all(feature = "host", target_os = "windows"))]
         Data::PortForwardSessionCount(c) => match c {
             None => {
                 let count = crate::server::AUTHED_CONNS

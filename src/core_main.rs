@@ -35,6 +35,11 @@ const CONFIGURE_GREETER_COMMAND: &str = "--configure-wayland-greeter";
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<Vec<String>> {
+    #[cfg(not(feature = "host"))]
+    {
+        *hbb_common::config::APP_NAME.write().unwrap() =
+            crate::common::CONTROLLER_APP_NAME.to_owned();
+    }
     #[cfg(all(target_os = "linux", feature = "drm", feature = "flutter"))]
     {
         let mut args = std::env::args().skip(1);
@@ -246,7 +251,7 @@ pub fn core_main() -> Option<Vec<String>> {
         return try_send_by_dbus(args[0].clone());
     }
 
-    #[cfg(windows)]
+    #[cfg(all(feature = "host", windows))]
     if _is_elevate || _is_run_as_system {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
         return None;
@@ -286,7 +291,7 @@ pub fn core_main() -> Option<Vec<String>> {
             },
             Err(err) => { log::error!("Cannot start desktop runtime: {err:#}"); return None; },
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(feature = "host", target_os = "linux"))]
         {
             scrap::wayland::pipewire::use_remote_desktop_portal();
             if let Err(err) = std::thread::Builder::new()
@@ -296,8 +301,18 @@ pub fn core_main() -> Option<Vec<String>> {
                 log::warn!("Could not start Wayland authorization restoration: {err}");
             }
         }
+        #[cfg(feature = "host")]
         std::thread::spawn(|| crate::start_server(true, false));
-        #[cfg(windows)]
+        // The controller serves only its own IPC: later launches hand their links to it.
+        #[cfg(not(feature = "host"))]
+        std::thread::spawn(|| {
+            if let Err(err) = crate::ipc::start("") {
+                log::error!("Failed to start ipc: {err}");
+            }
+        });
+        #[cfg(all(not(feature = "host"), feature = "hwcodec"))]
+        scrap::hwcodec::start_check_process();
+        #[cfg(all(feature = "host", windows))]
         std::thread::spawn(|| {
             if let Err(err) = crate::portable_service::client::start_portable_service(
                 crate::portable_service::client::StartPara::Direct,
@@ -390,7 +405,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 hbb_common::allow_err!(crate::platform::windows::uninstall_cert());
                 return None;
             } else if args[0] == "--install-idd" {
-                #[cfg(windows)]
+                #[cfg(all(feature = "host", windows))]
                 if crate::virtual_display_manager::is_virtual_display_supported() {
                     hbb_common::allow_err!(
                         crate::virtual_display_manager::rustdesk_idd::install_update_driver()
@@ -398,6 +413,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 }
                 return None;
             } else if args[0] == "--portable-service" {
+                #[cfg(feature = "host")]
                 crate::platform::elevate_or_run_as_system(
                     click_setup,
                     _is_elevate,
@@ -405,7 +421,7 @@ pub fn core_main() -> Option<Vec<String>> {
                 );
                 return None;
             } else if args[0] == "--uninstall-amyuni-idd" {
-                #[cfg(windows)]
+                #[cfg(all(feature = "host", windows))]
                 hbb_common::allow_err!(
                     crate::virtual_display_manager::amyuni_idd::uninstall_driver()
                 );
@@ -518,7 +534,7 @@ pub fn core_main() -> Option<Vec<String>> {
         } else if args[0] == "--terminal-helper" {
             // Terminal helper process - runs as user to create ConPTY
             // This is needed because ConPTY has compatibility issues with CreateProcessAsUserW
-            #[cfg(target_os = "windows")]
+            #[cfg(all(feature = "host", target_os = "windows"))]
             {
                 let helper_args: Vec<String> = args[1..].to_vec();
                 if let Err(e) = crate::server::terminal_helper::run_terminal_helper(&helper_args) {
@@ -529,9 +545,12 @@ pub fn core_main() -> Option<Vec<String>> {
         } else if args[0] == "--cm" {
             // call connection manager to establish connections
             // meanwhile, return true to call flutter window to show control panel
+            #[cfg(feature = "host")]
             crate::ui_interface::start_option_status_sync();
+            #[cfg(not(feature = "host"))]
+            return None;
         } else if args[0] == "--cm-no-ui" {
-            #[cfg(feature = "flutter")]
+            #[cfg(all(feature = "host", feature = "flutter"))]
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 crate::ui_interface::start_option_status_sync();
@@ -539,7 +558,7 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         } else if args[0] == "--whiteboard" {
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            #[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
             {
                 crate::whiteboard::run();
             }

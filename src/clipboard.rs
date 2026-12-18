@@ -1,6 +1,6 @@
 #[cfg(not(target_os = "android"))]
 use arboard::{ClipboardData, ClipboardFormat};
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 use arboard::{LinuxClipboardKind, SetExtLinux};
 use hbb_common::{bail, log, ResultType};
 use base::message_proto::*;
@@ -84,7 +84,7 @@ pub fn check_clipboard(
     Some(msg)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub fn peek_clipboard(
     ctx: &mut Option<ClipboardContext>,
     side: ClipboardSide,
@@ -291,7 +291,7 @@ fn append_owner_marker(mut data: Vec<ClipboardData>, side: ClipboardSide) -> Vec
     data
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub fn set_text_clipboard_with_owner_sync(text: &str, side: ClipboardSide) -> ResultType<()> {
     let mut ctx = CLIPBOARD_CTX.lock().unwrap();
     if ctx.is_none() {
@@ -456,7 +456,7 @@ impl ClipboardContext {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(all(feature = "host", target_os = "linux"))]
     fn set_with_owner_marker_for_linux(&mut self, data: &[ClipboardData]) -> ResultType<()> {
         let _lock = ARBOARD_MTX.lock().unwrap();
         self.inner
@@ -593,6 +593,8 @@ pub fn get_current_clipboard_msg(
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum ClipboardSide {
+    // Only the host writes clipboards it owns.
+    #[cfg_attr(not(feature = "host"), allow(dead_code))]
     Host,
     Client,
 }

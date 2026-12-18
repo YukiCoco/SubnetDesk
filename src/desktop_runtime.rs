@@ -26,6 +26,7 @@ pub fn is_host() -> bool {
     HOST.load(Ordering::Acquire)
 }
 
+#[cfg(feature = "host")]
 pub fn is_stopping() -> bool {
     STOPPING.load(Ordering::Acquire)
 }
@@ -60,7 +61,10 @@ pub fn claim() -> ResultType<bool> {
     #[cfg(windows)]
     {
         use winapi::um::{errhandlingapi::GetLastError, synchapi::CreateMutexW};
+        #[cfg(feature = "host")]
         let name = crate::platform::wide_string("Local\\SubnetDesk-InteractiveRuntime");
+        #[cfg(not(feature = "host"))]
+        let name = crate::platform::wide_string("Local\\SubnetDesk-Controller-InteractiveRuntime");
         let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr()) };
         if handle.is_null() {
             return Err(std::io::Error::last_os_error().into());
@@ -80,9 +84,11 @@ pub fn shutdown() {
     if !is_host() || STOPPING.swap(true, Ordering::AcqRel) {
         return;
     }
+    #[cfg(feature = "host")]
     crate::lan_server::LanServer::restart();
+    #[cfg(feature = "host")]
     crate::server::input_service::fix_key_down_timeout_at_exit();
-    #[cfg(windows)]
+    #[cfg(all(feature = "host", windows))]
     crate::portable_service::client::drop_portable_service_shared_memory();
     for child in crate::server::CHILD_PROCESS.lock().unwrap().iter_mut() {
         match child.try_wait() {
@@ -99,10 +105,14 @@ pub fn shutdown() {
 
 pub fn state() -> String {
     let paths = hbb_common::app_paths::get();
+    #[cfg(feature = "host")]
+    let listening = crate::lan_server::LanServer::is_running();
+    #[cfg(not(feature = "host"))]
+    let listening = false;
     serde_json::json!({
         "resident": is_host(),
         "configured": Config::lan_credentials_configured(),
-        "listening": crate::lan_server::LanServer::is_running(),
+        "listening": listening,
         "portable": paths.is_some_and(|paths| paths.portable),
         "data_dir": paths.map(|paths| paths.root.to_string_lossy().into_owned()).unwrap_or_default(),
         "autostart": autostart_path().and_then(|path| Ok(fs::read(path)?))
@@ -121,11 +131,29 @@ fn xml(value: &str) -> String {
         .replace('\'', "&apos;")
 }
 
+/// Login-item names. The Controller build registers under its own names, so switching its
+/// login startup on or off never rewrites or removes the full app's entry.
+#[cfg(all(target_os = "macos", feature = "host"))]
+const LOGIN_AGENT_LABEL: &str = "com.zibochen.subnetdesk.login";
+#[cfg(all(target_os = "macos", not(feature = "host")))]
+const LOGIN_AGENT_LABEL: &str = "com.zibochen.subnetdesk.controller.login";
+#[cfg(all(target_os = "linux", feature = "host"))]
+const AUTOSTART_DESKTOP_FILE: &str = "subnetdesk.desktop";
+#[cfg(all(target_os = "linux", not(feature = "host")))]
+const AUTOSTART_DESKTOP_FILE: &str = "subnetdesk-controller.desktop";
+
+#[cfg(windows)]
+fn login_task_name(user: &str) -> String {
+    format!("{} Login {user}", crate::get_app_name())
+}
+
 fn autostart_path() -> ResultType<PathBuf> {
     #[cfg(target_os = "macos")]
-    return Ok(Config::get_home().join("Library/LaunchAgents/com.zibochen.subnetdesk.login.plist"));
+    return Ok(Config::get_home().join(format!("Library/LaunchAgents/{LOGIN_AGENT_LABEL}.plist")));
     #[cfg(target_os = "linux")]
-    return Ok(Config::get_home().join(".config/autostart/subnetdesk.desktop"));
+    return Ok(Config::get_home()
+        .join(".config/autostart")
+        .join(AUTOSTART_DESKTOP_FILE));
     #[cfg(windows)]
     return Ok(hbb_common::app_paths::get()
         .context("Desktop paths are not initialized")?
@@ -153,7 +181,7 @@ fn autostart_contents(args: &[String], _user: &str) -> String {
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>Label</key><string>com.zibochen.subnetdesk.login</string>
+<key>Label</key><string>{LOGIN_AGENT_LABEL}</string>
 <key>ProgramArguments</key><array>{arguments}</array>
 <key>RunAtLoad</key><true/>
 <key>LimitLoadToSessionType</key><string>Aqua</string>
@@ -179,7 +207,10 @@ fn autostart_contents(args: &[String], _user: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ");
-    format!("[Desktop Entry]\nType=Application\nName=SubnetDesk\nExec={arguments}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n")
+    format!(
+        "[Desktop Entry]\nType=Application\nName={}\nExec={arguments}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
+        crate::get_app_name()
+    )
 }
 
 fn startup_user() -> ResultType<String> {
@@ -260,7 +291,7 @@ fn configure_autostart(enabled: bool) -> ResultType<()> {
             #[cfg(windows)]
             {
                 use std::os::windows::process::CommandExt;
-                let task = format!("SubnetDesk Login {user}");
+                let task = login_task_name(&user);
                 let output = Command::new("schtasks.exe")
                     .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
                     .args(["/Create", "/TN", &task, "/XML"])
@@ -289,7 +320,7 @@ fn configure_autostart(enabled: bool) -> ResultType<()> {
         #[cfg(windows)]
         if path.exists() {
             use std::os::windows::process::CommandExt;
-            let task = format!("SubnetDesk Login {}", startup_user()?);
+            let task = login_task_name(&startup_user()?);
             let output = Command::new("schtasks.exe")
                 .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
                 .args(["/Delete", "/TN", &task, "/F"])

@@ -70,12 +70,16 @@ lazy_static::lazy_static! {
 lazy_static::lazy_static! {
     static ref OPTION_SYNCED: Arc<Mutex<bool>> = Default::default();
     static ref OPTIONS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(Config::get_options()));
+    pub static ref SENDER : Mutex<mpsc::UnboundedSender<ipc::Data>> = Mutex::new(check_connect_status(true));
+    static ref CHILDREN : Children = Default::default();
+}
+
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
+lazy_static::lazy_static! {
     static ref LAN_SERVER_RUNTIME_STATUS: Mutex<crate::lan_server::LanServerRuntimeStatus> =
         Mutex::new(crate::lan_server::LanServerRuntimeStatus::new(
             crate::lan_server::RUNTIME_STATE_STARTING, String::new(),
         ));
-    pub static ref SENDER : Mutex<mpsc::UnboundedSender<ipc::Data>> = Mutex::new(check_connect_status(true));
-    static ref CHILDREN : Children = Default::default();
 }
 
 const INIT_ASYNC_JOB_STATUS: &str = " ";
@@ -500,7 +504,9 @@ pub fn check_mouse_time() {
 #[inline]
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_connect_status() -> UiStatus {
+    #[cfg_attr(not(feature = "host"), allow(unused_mut))]
     let mut status = UI_STATUS.lock().unwrap().clone();
+    #[cfg(feature = "host")]
     if crate::desktop_runtime::is_host() {
         status.status_num = if crate::lan_server::LanServer::is_running() { 1 } else { -1 };
         #[cfg(feature = "flutter")]
@@ -511,7 +517,7 @@ pub fn get_connect_status() -> UiStatus {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[cfg(all(feature = "host", not(any(target_os = "android", target_os = "ios"))))]
 pub(crate) fn get_lan_server_runtime_status() -> crate::lan_server::LanServerRuntimeStatus {
     if crate::desktop_runtime::is_host() {
         return crate::lan_server::LanServer::runtime_status();
@@ -556,6 +562,7 @@ pub(crate) fn get_saved_lan_peers(favorites_only: bool) -> Vec<serde_json::Value
     crate::lan_devices::saved_peers(favorites_only, &discovered, now)
 }
 
+#[cfg(feature = "host")]
 #[inline]
 pub fn is_process_trusted(_prompt: bool) -> bool {
     #[cfg(target_os = "macos")]
@@ -564,6 +571,7 @@ pub fn is_process_trusted(_prompt: bool) -> bool {
     return true;
 }
 
+#[cfg(feature = "host")]
 #[inline]
 pub fn is_can_screen_recording(_prompt: bool) -> bool {
     #[cfg(target_os = "macos")]
@@ -594,6 +602,7 @@ pub fn get_error() -> String {
     #[cfg(target_os = "linux")]
     {
         let dtype = crate::platform::linux::get_display_server();
+        #[cfg(feature = "host")]
         if crate::platform::linux::DISPLAY_SERVER_WAYLAND == dtype {
             return crate::server::wayland::common_get_error();
         }
@@ -1120,10 +1129,12 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
     let mut mouse_time = 0;
     #[cfg(feature = "flutter")]
     let mut video_conn_count = 0;
+    #[cfg(feature = "host")]
     let is_cm = crate::common::is_cm();
 
     loop {
         if let Ok(mut c) = ipc::connect(1000, "").await {
+            #[cfg(feature = "host")]
             let mut legacy_lan_status = false;
             let mut timer = crate::rustdesk_interval(time::interval(time::Duration::from_secs(1)));
             loop {
@@ -1132,6 +1143,7 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                         match res {
                             Err(err) => {
                                 log::error!("ipc connection closed: {}", err);
+                                #[cfg(feature = "host")]
                                 if is_cm {
                                     crate::ui_cm_interface::quit_cm();
                                 }
@@ -1150,6 +1162,7 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                             Ok(Some(ipc::Data::VideoConnCount(Some(n)))) => {
                                 video_conn_count = n;
                             }
+                            #[cfg(feature = "host")]
                             Ok(Some(ipc::Data::Config((name, value)))) if name == ipc::LAN_SERVER_RUNTIME_KEY => {
                                 let snapshot = value.and_then(|value| {
                                     match serde_json::from_str(&value) {
@@ -1168,6 +1181,7 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                     c.send(&ipc::Data::LanServerStatus(None)).await.ok();
                                 }
                             }
+                            #[cfg(feature = "host")]
                             Ok(Some(ipc::Data::LanServerStatus(Some((state, last_error))))) => {
                                 *LAN_SERVER_RUNTIME_STATUS.lock().unwrap() =
                                     crate::lan_server::LanServerRuntimeStatus::new(&state, last_error);
@@ -1199,18 +1213,19 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                         allow_err!(c.send(&data).await);
                     }
                     _ = timer.tick() => {
-                        c.send(&ipc::Data::OnlineStatus(None)).await.ok();
                         c.send(&ipc::Data::Options(None)).await.ok();
-                        #[cfg(feature = "flutter")]
+                        #[cfg(feature = "host")]
                         {
+                            c.send(&ipc::Data::OnlineStatus(None)).await.ok();
+                            #[cfg(feature = "flutter")]
                             c.send(&ipc::Data::VideoConnCount(None)).await.ok();
+                            let status_query = if legacy_lan_status {
+                                ipc::Data::LanServerStatus(None)
+                            } else {
+                                ipc::Data::Config((ipc::LAN_SERVER_RUNTIME_KEY.to_owned(), None))
+                            };
+                            c.send(&status_query).await.ok();
                         }
-                        let status_query = if legacy_lan_status {
-                            ipc::Data::LanServerStatus(None)
-                        } else {
-                            ipc::Data::Config((ipc::LAN_SERVER_RUNTIME_KEY.to_owned(), None))
-                        };
-                        c.send(&status_query).await.ok();
                     }
                 }
             }
@@ -1233,11 +1248,14 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
             #[cfg(feature = "flutter")]
             video_conn_count,
         };
-        *LAN_SERVER_RUNTIME_STATUS.lock().unwrap() =
-            crate::lan_server::LanServerRuntimeStatus::new(
-                crate::lan_server::RUNTIME_STATE_FAILED,
-                "Unable to communicate with the background service".to_owned(),
-            );
+        #[cfg(feature = "host")]
+        {
+            *LAN_SERVER_RUNTIME_STATUS.lock().unwrap() =
+                crate::lan_server::LanServerRuntimeStatus::new(
+                    crate::lan_server::RUNTIME_STATE_FAILED,
+                    "Unable to communicate with the background service".to_owned(),
+                );
+        }
         sleep(1.).await;
     }
 }

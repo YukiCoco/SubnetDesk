@@ -504,7 +504,7 @@ pub(crate) fn ensure_peer_executable_matches_current_by_pid_opt(
     ensure_peer_executable_matches_current_by_pid(peer_pid, postfix)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 #[inline]
 pub(crate) fn ensure_peer_executable_matches_current_by_fd(
     fd: RawFd,
@@ -532,7 +532,7 @@ fn log_rejected_service_connection(postfix: &str, peer_uid: Option<u32>, active_
     );
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 #[inline]
 pub(crate) fn log_rejected_uinput_connection(
     postfix: &str,

@@ -1,4 +1,4 @@
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 use hbb_common::whoami;
 #[cfg(not(target_os = "ios"))]
 use std::net::ToSocketAddrs;
@@ -20,8 +20,10 @@ use hbb_common::{
     ResultType,
 };
 
+#[cfg(feature = "host")]
+use std::collections::BTreeSet;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     future::Future,
     net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket},
     sync::Mutex,
@@ -110,7 +112,7 @@ pub(crate) fn connectable_local_address(address: IpAddr) -> bool {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub(crate) fn local_connectable_addresses() -> Vec<IpAddr> {
     let mut addresses = default_net::get_interfaces()
         .into_iter()
@@ -136,17 +138,19 @@ pub(crate) fn local_connectable_addresses() -> Vec<IpAddr> {
     addresses.into_iter().collect()
 }
 
-#[cfg(target_os = "ios")]
+#[cfg(all(feature = "host", target_os = "ios"))]
 pub(crate) fn local_connectable_addresses() -> Vec<IpAddr> {
     Vec::new()
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn local_lan_listener_addresses() -> Vec<IpAddr> {
     crate::lan_server::configured_listen_addresses()
         .map(|listeners| local_addresses_covered_by(&listeners))
         .unwrap_or_default()
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn local_addresses_covered_by(listeners: &[IpAddr]) -> Vec<IpAddr> {
     local_connectable_addresses()
         .into_iter()
@@ -167,6 +171,7 @@ pub(crate) fn sanitize_lan_device_name(value: &str) -> String {
         .collect()
 }
 
+#[cfg(feature = "host")]
 fn select_device_display_name(custom_name: &str, system_hostname: &str) -> String {
     let custom_name = sanitize_lan_device_name(custom_name);
     if !custom_name.is_empty() {
@@ -180,6 +185,7 @@ fn select_device_display_name(custom_name: &str, system_hostname: &str) -> Strin
     }
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn device_display_name() -> String {
     select_device_display_name(
         &Config::get_option(LAN_DEVICE_NAME_OPTION),
@@ -187,7 +193,7 @@ pub(crate) fn device_display_name() -> String {
     )
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub(super) fn start_listening() -> ResultType<()> {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     std::thread::spawn(|| {
@@ -214,7 +220,7 @@ pub(super) fn start_listening() -> ResultType<()> {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub(crate) fn reply_to_discovery(
     socket: &UdpSocket,
     ping: PeerDiscovery,
@@ -260,7 +266,7 @@ pub(crate) fn reply_to_discovery(
     Ok(())
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 fn discovery_reply_route(
     addr: SocketAddr,
     listeners: &[IpAddr],
@@ -517,12 +523,12 @@ fn get_broadcast_port() -> u16 {
     LAN_DISCOVERY_PORT
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 fn get_mac(ip: &IpAddr) -> String {
     get_mac_by_ip(ip).unwrap_or_default()
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 fn get_mac_by_ip(ip: &IpAddr) -> ResultType<String> {
     for interface in default_net::get_interfaces() {
         match ip {
@@ -826,7 +832,8 @@ pub(crate) fn find_discovered_peer<'a>(
     })
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
 

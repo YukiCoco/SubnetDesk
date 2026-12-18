@@ -1,16 +1,21 @@
+//! The LAN listener. Only the address classification at the end is shared with the
+//! controller, which uses it to filter discovered peers; the rest is host-only.
+use std::net::IpAddr;
+#[cfg(feature = "host")]
 use std::{
     collections::HashSet,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{
         atomic::{AtomicU64, Ordering},
         Mutex,
     },
     time::Duration,
 };
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 use std::sync::Arc;
 
 use cidr_utils::cidr::{IpCidr, Ipv4Cidr};
+#[cfg(feature = "host")]
 use hbb_common::{
     config::{option2bool, Config},
     lan::DEFAULT_PORT,
@@ -20,16 +25,22 @@ use hbb_common::{
     ResultType, Stream,
 };
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 use crate::server::{new as new_server, ServerPtr};
 
+#[cfg(feature = "host")]
 static RESTART_GENERATION: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(feature = "host")]
 pub const RUNTIME_STATE_STOPPED: &str = "stopped";
+#[cfg(feature = "host")]
 pub const RUNTIME_STATE_STARTING: &str = "starting";
+#[cfg(feature = "host")]
 pub const RUNTIME_STATE_LISTENING: &str = "listening";
+#[cfg(feature = "host")]
 pub const RUNTIME_STATE_FAILED: &str = "failed";
 
+#[cfg(feature = "host")]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub struct LanServerRuntimeStatus {
     pub state: String,
@@ -37,6 +48,7 @@ pub struct LanServerRuntimeStatus {
     pub(crate) listeners: Option<LanListenerConfig>,
 }
 
+#[cfg(feature = "host")]
 impl LanServerRuntimeStatus {
     pub(crate) fn new(state: &str, last_error: String) -> Self {
         Self {
@@ -47,24 +59,29 @@ impl LanServerRuntimeStatus {
     }
 }
 
+#[cfg(feature = "host")]
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 pub(crate) struct LanListenerConfig {
     pub addresses: Vec<IpAddr>,
     pub port: u16,
 }
 
+#[cfg(feature = "host")]
 lazy_static::lazy_static! {
     static ref RUNTIME_STATUS: Mutex<LanServerRuntimeStatus> = Mutex::new(
         LanServerRuntimeStatus::new(RUNTIME_STATE_STARTING, String::new()),
     );
 }
 
+#[cfg(feature = "host")]
 fn set_runtime_status(state: &str, last_error: String) {
     *RUNTIME_STATUS.lock().unwrap() = LanServerRuntimeStatus::new(state, last_error);
 }
 
+#[cfg(feature = "host")]
 pub struct LanServer;
 
+#[cfg(feature = "host")]
 impl LanServer {
     pub fn restart() {
         RESTART_GENERATION.fetch_add(1, Ordering::SeqCst);
@@ -157,6 +174,7 @@ impl LanServer {
     }
 }
 
+#[cfg(feature = "host")]
 pub fn normalize_listen_addresses(value: &str) -> ResultType<String> {
     Ok(parse_listen_addresses(value)?
         .iter()
@@ -165,6 +183,7 @@ pub fn normalize_listen_addresses(value: &str) -> ResultType<String> {
         .join(","))
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn parse_listen_addresses(value: &str) -> ResultType<Vec<IpAddr>> {
     let mut addresses = Vec::new();
     let mut seen = HashSet::new();
@@ -196,10 +215,12 @@ pub(crate) fn parse_listen_addresses(value: &str) -> ResultType<Vec<IpAddr>> {
     Ok(addresses)
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn configured_listen_addresses() -> ResultType<Vec<IpAddr>> {
     parse_listen_addresses(&Config::get_option("lan-listen-addresses"))
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn discovery_listener_config() -> ResultType<LanListenerConfig> {
     if let Some(active) = RUNTIME_STATUS.lock().unwrap().listeners.clone() {
         return Ok(active);
@@ -211,6 +232,7 @@ pub(crate) fn discovery_listener_config() -> ResultType<LanListenerConfig> {
     })
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn listener_covers_address(listeners: &[IpAddr], address: IpAddr) -> bool {
     listeners.is_empty()
         || listeners.iter().any(|listener| {
@@ -219,7 +241,7 @@ pub(crate) fn listener_covers_address(listeners: &[IpAddr], address: IpAddr) -> 
         })
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 pub(crate) fn bind_configured_listener(
     endpoint: SocketAddr,
     reuse: bool,
@@ -244,6 +266,7 @@ pub(crate) fn bind_configured_listener(
     Ok(socket.into())
 }
 
+#[cfg(feature = "host")]
 pub fn normalize_allowed_networks(value: &str) -> ResultType<String> {
     value
         .split(',')
@@ -278,6 +301,7 @@ fn parse_source_network(network: &str) -> Option<IpCidr> {
     IpCidr::from_str(network).ok()
 }
 
+#[cfg(feature = "host")]
 fn desktop_stopping() -> bool {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     return crate::desktop_runtime::is_stopping();
@@ -285,12 +309,14 @@ fn desktop_stopping() -> bool {
     false
 }
 
+#[cfg(feature = "host")]
 fn service_ready() -> bool {
     !desktop_stopping() && Config::lan_credentials_configured()
         && crate::host_permissions::ready()
         && !option2bool("stop-service", &Config::get_option("stop-service"))
 }
 
+#[cfg(feature = "host")]
 fn listen_port() -> u16 {
     if crate::is_wayland_greeter() {
         return 21119;
@@ -302,6 +328,7 @@ fn listen_port() -> u16 {
         .unwrap_or(DEFAULT_PORT)
 }
 
+#[cfg(feature = "host")]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ListenerOptions {
     stopped: bool,
@@ -318,6 +345,7 @@ pub(crate) struct ListenerOptions {
     invalid_inherited_web_networks: bool,
 }
 
+#[cfg(feature = "host")]
 impl ListenerOptions {
     pub(crate) fn current() -> Self {
         let web_enabled = Config::get_option("web-access-enabled") == "Y";
@@ -345,6 +373,7 @@ impl ListenerOptions {
     }
 }
 
+#[cfg(feature = "host")]
 fn listener_signature() -> (ListenerOptions, Vec<String>) {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let web_certificate_addresses = crate::web_gateway::certificate_address_signature();
@@ -353,7 +382,7 @@ fn listener_signature() -> (ListenerOptions, Vec<String>) {
     (ListenerOptions::current(), web_certificate_addresses)
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 struct ListenerTasks {
     tasks: Vec<tokio::task::JoinHandle<()>>,
     bound: LanListenerConfig,
@@ -361,7 +390,7 @@ struct ListenerTasks {
     pending_refusals: Arc<tokio::sync::Semaphore>,
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 impl ListenerTasks {
     fn start_native(
         &mut self,
@@ -424,7 +453,7 @@ impl ListenerTasks {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 async fn bind_listeners(
     server: &ServerPtr,
     stop_rx: &watch::Receiver<bool>,
@@ -468,7 +497,7 @@ async fn bind_listeners(
     Ok(listeners)
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 fn spawn_native_listener(
     listener: tokio::net::TcpListener,
     server: ServerPtr,
@@ -532,11 +561,13 @@ fn spawn_native_listener(
     })
 }
 
+#[cfg(feature = "host")]
 pub fn source_allowed(ip: IpAddr) -> bool {
     let configured = Config::get_option("lan-allowed-networks");
     source_allowed_with(ip, &configured)
 }
 
+#[cfg(feature = "host")]
 pub(crate) fn source_allowed_with(ip: IpAddr, configured: &str) -> bool {
     let ip = normalize_mapped_ip(ip);
     if configured.trim().is_empty() {
@@ -567,6 +598,7 @@ pub(crate) fn in_default_lan_network(ip: IpAddr) -> bool {
     .any(|network| network.contains(ip))
 }
 
+#[cfg(feature = "host")]
 fn normalize_source_addr(addr: SocketAddr) -> SocketAddr {
     SocketAddr::new(normalize_mapped_ip(addr.ip()), addr.port())
 }
@@ -581,7 +613,7 @@ fn normalize_mapped_ip(ip: IpAddr) -> IpAddr {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(all(feature = "host", not(target_os = "ios")))]
 fn start_auxiliary_services_once() {
     std::thread::spawn(|| {
         if let Err(err) = crate::lan::start_listening() {
@@ -595,7 +627,8 @@ fn start_auxiliary_services_once() {
     scrap::codec::test_av1();
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
 

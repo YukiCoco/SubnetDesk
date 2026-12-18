@@ -4,7 +4,7 @@
 /// On linux, we use dbus to communicate between multiple rustdesk processes.
 /// [Flutter]: handle uni links for linux
 use dbus::blocking::Connection;
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 use dbus::blocking::stdintf::org_freedesktop_dbus::Properties;
 use dbus_crossroads::{Crossroads, IfaceBuilder};
 use hbb_common::log;
@@ -12,13 +12,17 @@ use hbb_common::log;
 use std::collections::HashMap;
 #[cfg(target_os = "linux")]
 use std::io::Write;
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 use std::sync::Mutex;
 use std::{error::Error, fmt, time::Duration};
 
+#[cfg(feature = "host")]
 const DBUS_NAME: &str = "org.rustdesk.rustdesk";
+// The Controller build runs beside the full app, so it claims its own bus name for link hand-off.
+#[cfg(not(feature = "host"))]
+const DBUS_NAME: &str = "org.rustdesk.rustdesk.controller";
 const DBUS_PREFIX: &str = "/dbus";
 const DBUS_METHOD_NEW_CONNECTION: &str = "NewConnection";
 const DBUS_METHOD_NEW_CONNECTION_ID: &str = "id";
@@ -260,7 +264,7 @@ fn handle_client_message(builder: &mut IfaceBuilder<()>) {
 // / org.gnome.Mutter.DisplayConfig on the session bus); on any other
 // desktop, or one where the screen isn't locked, the very first check
 // below is a no-op.
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 fn is_screen_locked(conn: &Connection) -> Result<bool, Box<dyn Error>> {
     let screensaver = conn.with_proxy(
         "org.gnome.ScreenSaver",
@@ -272,7 +276,7 @@ fn is_screen_locked(conn: &Connection) -> Result<bool, Box<dyn Error>> {
     Ok(locked)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 fn get_display_power_save_mode(conn: &Connection) -> Result<i32, Box<dyn Error>> {
     let display_config = conn.with_proxy(
         "org.gnome.Mutter.DisplayConfig",
@@ -282,7 +286,7 @@ fn get_display_power_save_mode(conn: &Connection) -> Result<i32, Box<dyn Error>>
     Ok(display_config.get("org.gnome.Mutter.DisplayConfig", "PowerSaveMode")?)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 fn set_display_power_save_mode(conn: &Connection, mode: i32) -> Result<(), Box<dyn Error>> {
     let display_config = conn.with_proxy(
         "org.gnome.Mutter.DisplayConfig",
@@ -295,17 +299,17 @@ fn set_display_power_save_mode(conn: &Connection, mode: i32) -> Result<(), Box<d
 
 /// The display operations the wake/re-blank logic needs, so the ordering
 /// logic can be tested without a live D-Bus session.
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 trait DisplayBackend {
     fn is_locked(&self) -> Result<bool, Box<dyn Error>>;
     fn power_save_mode(&self) -> Result<i32, Box<dyn Error>>;
     fn set_power_save_mode(&self, mode: i32) -> Result<(), Box<dyn Error>>;
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 struct DbusBackend(Connection);
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 impl DisplayBackend for DbusBackend {
     fn is_locked(&self) -> Result<bool, Box<dyn Error>> {
         is_screen_locked(&self.0)
@@ -334,14 +338,14 @@ impl DisplayBackend for DbusBackend {
 // interleave with a reconnect's wake. `Some(mode)` means SubnetDesk changed
 // the power-save mode and `mode` is what to restore; `None` means it did not,
 // so a display that was already on is never touched.
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 struct DisplayPower {
     monitor_viewers: AtomicI64,
     connect_generation: AtomicU64,
     prior_mode: Mutex<Option<i32>>,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 impl DisplayPower {
     const fn new() -> Self {
         Self {
@@ -444,12 +448,12 @@ impl DisplayPower {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 static DISPLAY_POWER: DisplayPower = DisplayPower::new();
 
 /// Record that a screen/monitor viewer connected. Call before
 /// [`wake_display_if_locked`].
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub fn note_monitor_connected() {
     DISPLAY_POWER.connected();
 }
@@ -457,7 +461,7 @@ pub fn note_monitor_connected() {
 /// Record that a screen/monitor viewer disconnected. Returns the number of
 /// monitor viewers still connected, so the caller only schedules a re-blank
 /// once this reaches zero.
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub fn note_monitor_disconnected() -> i64 {
     DISPLAY_POWER.disconnected()
 }
@@ -465,7 +469,7 @@ pub fn note_monitor_disconnected() -> i64 {
 /// Wake the display if the screen is currently locked and powered down.
 /// Called when a new monitor/screen viewer connection is accepted. The prior
 /// power-save mode is recorded only when this actually changes it.
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub fn wake_display_if_locked() {
     std::thread::spawn(|| {
         let run = || -> Result<(), Box<dyn Error>> {
@@ -481,7 +485,7 @@ pub fn wake_display_if_locked() {
 /// Pure decision logic for the grace-period recheck: re-blanking is only
 /// still warranted if no viewer connected since the task was scheduled, and
 /// no viewer is connected right now.
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 fn should_reblank(generation_at_schedule: u64, current_generation: u64, viewer_count: i64) -> bool {
     generation_at_schedule == current_generation && viewer_count <= 0
 }
@@ -490,7 +494,7 @@ fn should_reblank(generation_at_schedule: u64, current_generation: u64, viewer_c
 /// disconnects, if SubnetDesk changed it and the screen is still locked. Only
 /// call this once [`note_monitor_disconnected`] reports the monitor-viewer
 /// count has actually reached zero.
-#[cfg(target_os = "linux")]
+#[cfg(all(feature = "host", target_os = "linux"))]
 pub fn reblank_display_if_still_locked() {
     let generation_at_schedule = DISPLAY_POWER.generation();
     std::thread::spawn(move || {
@@ -507,7 +511,8 @@ pub fn reblank_display_if_still_locked() {
     });
 }
 
-#[cfg(all(test, target_os = "linux"))]
+// These tests cover the host-only display power handling.
+#[cfg(all(test, feature = "host", target_os = "linux"))]
 mod reblank_tests {
     use super::{should_reblank, DisplayBackend, DisplayPower};
     use std::cell::{Cell, RefCell};

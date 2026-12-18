@@ -403,7 +403,8 @@ fn child_job(child: &Child) -> ResultType<std::os::windows::io::OwnedHandle> {
     Ok(job)
 }
 
-#[cfg(test)]
+// These tests drive the host side too, so only the full build has them.
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use super::*;
     #[cfg(unix)]
