@@ -283,16 +283,16 @@ jobs:
             ./SignOutput/subnetdesk-*.exe
 
       - name: Publish Release
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
+        # softprops/action-gh-release v1 cannot read this repository's releases with the job
+        # token ("Resource not accessible by integration"); gh can, as the macOS upload shows.
         if: env.PUBLISH_RELEASE == 'true'
-        with:
-          prerelease: ${{ inputs.upload-tag == 'nightly' || contains(inputs.upload-tag, '-') }}
-          generate_release_notes: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: |
-            ./SignOutput/subnetdesk-*.msi
-            ./SignOutput/subnetdesk-*.zip
-            ./SignOutput/subnetdesk-*.exe
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for asset in ./SignOutput/subnetdesk-*.msi ./SignOutput/subnetdesk-*.zip ./SignOutput/subnetdesk-*.exe; do
+            bash scripts/upload_release_asset_with_retry.sh "$TAG_NAME" "$asset"
+          done
 
   # The fallback for the flutter version, we use Sciter for 32bit Windows.
   build-for-windows-sciter:
@@ -658,6 +658,8 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ inputs.publish-release }}
     steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
       - name: Download Artifacts
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
@@ -675,12 +677,9 @@ jobs:
           tar czf subnetdesk-${{ env.VERSION }}-unsigned.tar.gz *.dmg windows-x86_64
 
       - name: Publish unsigned app
-        uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
-        with:
-          prerelease: ${{ inputs.upload-tag == 'nightly' || contains(inputs.upload-tag, '-') }}
-          generate_release_notes: true
-          tag_name: ${{ env.TAG_NAME }}
-          files: subnetdesk-${{ env.VERSION }}-unsigned.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/upload_release_asset_with_retry.sh "$TAG_NAME" "subnetdesk-${VERSION}-unsigned.tar.gz"
 
   publish-download-table:
     name: Organize release downloads by system and architecture
